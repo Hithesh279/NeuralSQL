@@ -1,0 +1,1113 @@
+import {
+  initSqlEngine,
+  getSchemaCatalog,
+  getSchemaEntry,
+  registerCustomSqliteBytes,
+  createCustomDbFromSqlScript,
+  createCustomDbFromCsvFiles,
+  customizeDbWithSql,
+  addCsvToDb,
+  resetBuiltinDb,
+  deleteCustomDb,
+  saveGlossaryNotes,
+  runQuery,
+  getPreviewData,
+  buildAutoChartModel,
+  exportRowsToCsv,
+} from "./sql_engine.js";
+import {
+  getCachedSql,
+  setCachedSql,
+  clearCacheForDb,
+  matchStarterSql,
+  matchFastPathSql,
+} from "./fast_path.js";
+import {
+  probeWebGpuCapabilities,
+  getModeDescriptor,
+  isModelReady,
+  ensureModelLoaded,
+  generateSqlWithWebLlm,
+  repairSqlWithWebLlm,
+  refineSqlWithWebLlm,
+} from "./llm_client.js";
+
+let activeDb = "university";
+let modelMode = "fast";
+let shaderF16Enabled = true;
+let lastQueryState = null;
+let currentAddTab = "sqlite";
+let currentCustTab = "sql";
+let activeTimerRaf = null;
+let timerStartMs = 0;
+
+function escapeHtml(val) {
+  if (val === null || val === undefined) return "";
+  return String(val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatDuration(ms) {
+  if (ms < 1000) {
+    return `${Math.max(1, Math.round(ms))}ms`;
+  }
+  return `${(ms / 1000).toFixed(2)}s`;
+}
+
+function startLiveQueryTimer() {
+  stopLiveQueryTimer(null);
+  const timerEl = document.getElementById("live-timer-value");
+  const timerPill = document.getElementById("live-timer-pill");
+  const dotEl = document.getElementById("live-timer-dot");
+  if (!timerEl) return;
+
+  timerStartMs = performance.now();
+  if (timerPill) {
+    timerPill.classList.remove("border-slate-200", "bg-white");
+    timerPill.classList.add("border-blue-400", "bg-blue-50/80");
+  }
+  if (dotEl) {
+    dotEl.classList.remove("bg-emerald-500", "bg-rose-500");
+    dotEl.classList.add("bg-[#2B47FC]");
+  }
+
+  const tick = () => {
+    const elapsed = performance.now() - timerStartMs;
+    timerEl.textContent = `${(elapsed / 1000).toFixed(2)}s`;
+    activeTimerRaf = requestAnimationFrame(tick);
+  };
+  activeTimerRaf = requestAnimationFrame(tick);
+}
+
+function resetLiveQueryTimerStart() {
+  timerStartMs = performance.now();
+}
+
+function stopLiveQueryTimer(isSuccess = true) {
+  if (activeTimerRaf !== null) {
+    cancelAnimationFrame(activeTimerRaf);
+    activeTimerRaf = null;
+  }
+  const elapsed = timerStartMs > 0 ? performance.now() - timerStartMs : 0;
+  const timerEl = document.getElementById("live-timer-value");
+  const timerPill = document.getElementById("live-timer-pill");
+  const dotEl = document.getElementById("live-timer-dot");
+
+  if (timerEl && isSuccess !== null) {
+    timerEl.textContent = formatDuration(elapsed);
+  }
+  if (timerPill) {
+    timerPill.classList.remove("border-blue-400", "bg-blue-50/80");
+    timerPill.classList.add("border-slate-200", "bg-white");
+  }
+  if (dotEl) {
+    dotEl.classList.remove("bg-[#2B47FC]");
+    dotEl.classList.add(isSuccess === false ? "bg-rose-500" : "bg-emerald-500");
+  }
+  return elapsed;
+}
+
+function renderLatencyBreakdown({ source, ttftMs, genMs, tokensPerSec, execMs, totalMs }) {
+  const pill = document.getElementById("latency-breakdown-pill");
+  const sourceBadge = document.getElementById("source-badge");
+  const metricsEl = document.getElementById("latency-metrics");
+  if (!pill || !sourceBadge || !metricsEl) return;
+
+  sourceBadge.textContent = source;
+  const parts = [];
+  if (ttftMs !== null && ttftMs !== undefined) {
+    parts.push(`TTFT ${formatDuration(ttftMs)}`);
+  }
+  if (genMs !== null && genMs !== undefined) {
+    const tokPart = tokensPerSec ? ` · ${tokensPerSec} tok/s` : "";
+    parts.push(`AI Gen ${formatDuration(genMs)}${tokPart}`);
+  }
+  parts.push(`SQLite ${execMs.toFixed(1)}ms`);
+  parts.push(`Total ${formatDuration(totalMs)}`);
+
+  metricsEl.textContent = parts.join(" • ");
+  pill.classList.remove("hidden");
+}
+
+function setAiHeaderStatus(text, stateClass) {
+  const pill = document.getElementById("ai-status-pill");
+  if (!pill) return;
+  pill.textContent = text;
+  pill.className = `inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold border rounded-full transition ${stateClass}`;
+}
+
+async function startBackgroundAiLoad(targetMode) {
+  const caps = await probeWebGpuCapabilities();
+  shaderF16Enabled = caps.shaderF16;
+  const desc = getModeDescriptor(targetMode, shaderF16Enabled);
+
+  if (!caps.available) {
+    setAiHeaderStatus(
+      "WebGPU Unavailable · SQLite Active",
+      "bg-slate-100 text-slate-700 border-slate-300"
+    );
+    const notice = document.getElementById("webgpu-notice");
+    const noticeTxt = document.getElementById("webgpu-notice-text");
+    if (notice && noticeTxt) {
+      noticeTxt.textContent = "WebGPU is unavailable in this browser. Manual SQL Console, CSV/SQLite uploads, Fast-Path, and starter queries remain active.";
+      notice.classList.remove("hidden");
+    }
+    return;
+  }
+
+  setAiHeaderStatus(
+    `AI ${desc.shortLabel}: 0%`,
+    "bg-amber-50 text-amber-900 border-amber-300"
+  );
+
+  try {
+    await ensureModelLoaded(targetMode, (report) => {
+      if (typeof report?.progress === "number") {
+        const pct = Math.min(100, Math.round(report.progress * 100));
+        setAiHeaderStatus(
+          `AI ${desc.shortLabel}: ${pct}%`,
+          "bg-amber-50 text-amber-900 border-amber-300"
+        );
+      }
+    });
+    const precTag = shaderF16Enabled ? "" : " f32";
+    setAiHeaderStatus(
+      `AI Ready (${desc.shortLabel}${precTag})`,
+      "bg-[#C7EED8] text-[#0D5A36] border-[#A2DFBB]"
+    );
+  } catch (err) {
+    setAiHeaderStatus(
+      "WebGPU Unavailable · SQLite Active",
+      "bg-slate-100 text-slate-700 border-slate-300"
+    );
+    const notice = document.getElementById("webgpu-notice");
+    const noticeTxt = document.getElementById("webgpu-notice-text");
+    if (notice && noticeTxt) {
+      noticeTxt.textContent = err?.message || "WebGPU is not available in this browser.";
+      notice.classList.remove("hidden");
+    }
+  }
+}
+
+function renderSqlPreview(sqlText, highlight = true) {
+  const codeEl = document.getElementById("sql-code");
+  if (!codeEl) return;
+  codeEl.textContent = sqlText || "-- No SQL generated";
+  if (highlight && window.hljs) {
+    codeEl.removeAttribute("data-highlighted");
+    window.hljs.highlightElement(codeEl);
+  }
+}
+
+function formatTableCell(val, colName) {
+  if (val === null || val === undefined) {
+    return '<span class="text-slate-400 italic">NULL</span>';
+  }
+  const cLow = String(colName || "").toLowerCase();
+  if (cLow === "rank") {
+    const num = Number(val);
+    if (num === 1) return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">🥇 1st</span>';
+    if (num === 2) return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-slate-200 text-slate-800 border border-slate-300">🥈 2nd</span>';
+    if (num === 3) return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-orange-100 text-orange-900 border border-orange-300">🥉 3rd</span>';
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700">${num}th</span>`;
+  }
+  if (cLow.includes("salary") || cLow.includes("budget") || cLow.includes("price") || cLow.includes("balance") || cLow.includes("amount") || cLow.includes("revenue")) {
+    const num = Number(val);
+    if (!Number.isNaN(num)) {
+      return `<span class="font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200/80">$${num.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</span>`;
+    }
+  }
+  if (cLow === "dept_name") {
+    return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">${escapeHtml(val)}</span>`;
+  }
+  return `<span class="font-bold text-slate-800">${escapeHtml(val)}</span>`;
+}
+
+function renderAutoChart(columns, rows) {
+  const container = document.getElementById("auto-chart-container");
+  const btnChart = document.getElementById("btn-toggle-chart");
+  if (!container || !btnChart) return;
+  const model = buildAutoChartModel(columns, rows);
+  if (!model) {
+    container.classList.add("hidden");
+    btnChart.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+  const bars = model.items
+    .map(
+      (item) => `
+      <div class="flex items-center space-x-3 text-xs">
+        <div class="w-36 truncate font-semibold text-slate-700 text-right" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</div>
+        <div class="flex-1 bg-slate-200/70 rounded-full h-3 overflow-hidden">
+          <div class="bg-[#2B47FC] h-3 rounded-full" style="width:${item.pct}%"></div>
+        </div>
+        <div class="w-24 font-mono font-bold text-slate-800 text-left">${escapeHtml(item.value.toLocaleString(undefined, { maximumFractionDigits: 2 }))}</div>
+      </div>`
+    )
+    .join("");
+  container.innerHTML = `
+    <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+      Auto Chart: ${escapeHtml(model.valueCol)} by ${escapeHtml(model.labelCol)}
+    </div>
+    <div class="space-y-1.5">${bars}</div>`;
+  btnChart.classList.remove("hidden");
+  container.classList.remove("hidden");
+  btnChart.textContent = "📊 Hide Chart";
+}
+
+function renderExecutionOutput(sql, execRes, timingMeta) {
+  const errBanner = document.getElementById("query-error-banner");
+  const errText = document.getElementById("query-error-text");
+  const tableHead = document.getElementById("table-head");
+  const tableBody = document.getElementById("table-body");
+  const emptyState = document.getElementById("empty-state");
+  const capBadge = document.getElementById("table-cap-badge");
+  const refineBar = document.getElementById("refine-bar");
+
+  renderSqlPreview(sql, true);
+
+  const rowMatchTxt = execRes.truncated
+    ? `First ${execRes.rowCount} of ${execRes.totalRowCount}`
+    : `${execRes.rowCount} matches`;
+
+  const statInfTime = document.getElementById("stat-inf-time");
+  const statEgTime = document.getElementById("stat-eg-time");
+  const badgeEg = document.getElementById("badge-eg");
+  const statSource = document.getElementById("stat-source");
+  const statRowCount = document.getElementById("stat-row-count");
+  const footerInfTime = document.getElementById("footer-inf-time");
+  const footerExecTime = document.getElementById("footer-exec-time");
+  const footerRowCount = document.getElementById("footer-row-count");
+  const footerEngineBadge = document.getElementById("footer-engine-badge");
+  const footerSandboxBadge = document.getElementById("footer-sandbox-badge");
+
+  if (capBadge) {
+    if (execRes.truncated) {
+      capBadge.textContent = `Showing first ${execRes.rowCount} of ${execRes.totalRowCount} rows`;
+      capBadge.classList.remove("hidden");
+    } else {
+      capBadge.classList.add("hidden");
+    }
+  }
+  if (refineBar && sql) {
+    refineBar.classList.remove("hidden");
+  }
+
+  if (!execRes.success) {
+    tableHead.innerHTML = "";
+    tableBody.innerHTML = "";
+    emptyState.classList.add("hidden");
+    renderAutoChart([], []);
+    errText.textContent = execRes.error || "Query failed.";
+    errBanner.classList.remove("hidden");
+
+    const totalMs = stopLiveQueryTimer(false);
+    if (statInfTime) statInfTime.textContent = formatDuration(totalMs);
+    if (statEgTime) statEgTime.textContent = `⚡ ${execRes.execMs.toFixed(1)}ms`;
+    if (badgeEg) badgeEg.textContent = "SQLITE ERROR";
+    if (statSource) statSource.textContent = timingMeta.source;
+    if (statRowCount) statRowCount.textContent = "0";
+    if (footerInfTime) footerInfTime.textContent = timingMeta.genMs ? formatDuration(timingMeta.genMs) : "0ms";
+    if (footerExecTime) footerExecTime.textContent = `${execRes.execMs.toFixed(1)}ms`;
+    if (footerRowCount) footerRowCount.textContent = "0 matches";
+    if (footerEngineBadge) footerEngineBadge.textContent = timingMeta.source;
+    if (footerSandboxBadge) footerSandboxBadge.textContent = "● SQLite Execution Error";
+
+    renderLatencyBreakdown({ ...timingMeta, execMs: execRes.execMs, totalMs });
+    return;
+  }
+
+  errBanner.classList.add("hidden");
+  const cols = execRes.columns || [];
+  const rows = execRes.rows || [];
+
+  if (cols.length === 0 || rows.length === 0) {
+    tableHead.innerHTML = "";
+    tableBody.innerHTML = "";
+    emptyState.classList.remove("hidden");
+  } else {
+    emptyState.classList.add("hidden");
+    tableHead.innerHTML = `<tr>${cols.map((c) => `<th class="px-6 py-3.5">${escapeHtml(c)}</th>`).join("")}</tr>`;
+    tableBody.innerHTML = rows
+      .map(
+        (r, idx) => `
+      <tr class="${idx % 2 === 0 ? "bg-white" : "bg-slate-50/50"} hover:bg-blue-50/30 transition">
+        ${r.map((val, cIdx) => `<td class="px-6 py-3">${formatTableCell(val, cols[cIdx])}</td>`).join("")}
+      </tr>`
+      )
+      .join("");
+  }
+
+  const totalMs = stopLiveQueryTimer(true);
+  if (statInfTime) statInfTime.textContent = formatDuration(totalMs);
+  if (statEgTime) statEgTime.textContent = `⚡ ${execRes.execMs.toFixed(1)}ms WASM`;
+  if (badgeEg) badgeEg.textContent = "VERIFIED 100%";
+  if (statSource) statSource.textContent = timingMeta.source;
+  if (statRowCount) statRowCount.textContent = rowMatchTxt;
+  if (footerInfTime) footerInfTime.textContent = timingMeta.genMs ? formatDuration(timingMeta.genMs) : "0ms";
+  if (footerExecTime) footerExecTime.textContent = `${execRes.execMs.toFixed(1)}ms`;
+  if (footerRowCount) footerRowCount.textContent = rowMatchTxt;
+  if (footerEngineBadge) footerEngineBadge.textContent = timingMeta.source;
+  if (footerSandboxBadge) footerSandboxBadge.textContent = "● Verified in Browser sql.js";
+
+  renderLatencyBreakdown({ ...timingMeta, execMs: execRes.execMs, totalMs });
+
+  if (cols.length >= 2 && rows.length >= 2) {
+    requestAnimationFrame(() => renderAutoChart(cols, rows));
+  } else {
+    renderAutoChart([], []);
+  }
+}
+
+function renderSchemaSelect() {
+  const select = document.getElementById("db-select");
+  const catalog = getSchemaCatalog();
+  const keys = Object.keys(catalog);
+  if (!catalog[activeDb] && keys.length > 0) {
+    activeDb = keys.includes("university") ? "university" : keys[0];
+  }
+  const builtins = keys.filter((k) => !catalog[k].is_custom);
+  const customs = keys.filter((k) => catalog[k].is_custom);
+
+  let html = '<optgroup label="Built-in Databases">';
+  html += builtins
+    .map((k) => {
+      const tag = catalog[k].is_customized_builtin ? " (Customized)" : "";
+      return `<option value="${escapeHtml(k)}" ${k === activeDb ? "selected" : ""}>${escapeHtml(catalog[k].display_name + tag)}</option>`;
+    })
+    .join("");
+  html += "</optgroup>";
+
+  if (customs.length > 0) {
+    html += '<optgroup label="Custom Databases">';
+    html += customs
+      .map((k) => `<option value="${escapeHtml(k)}" ${k === activeDb ? "selected" : ""}>⭐ ${escapeHtml(catalog[k].display_name)}</option>`)
+      .join("");
+    html += "</optgroup>";
+  }
+  select.innerHTML = html;
+  onActiveDbChanged();
+}
+
+function onActiveDbChanged() {
+  const entry = getSchemaEntry(activeDb);
+  if (!entry) return;
+  const tag = entry.is_customized_builtin ? " (CUSTOMIZED)" : "";
+  document.getElementById("active-db-badge").textContent = (entry.display_name || activeDb).toUpperCase() + tag;
+  document.getElementById("table-count").textContent = `${Object.keys(entry.tables || {}).length} tables`;
+  const delBtn = document.getElementById("btn-delete-custom-db");
+  if (delBtn) delBtn.classList.toggle("hidden", !entry.is_custom);
+
+  const startersEl = document.getElementById("starter-prompts-list");
+  const starters = entry.starter_questions || [];
+  startersEl.innerHTML = starters
+    .map(
+      (s, idx) => `
+      <button type="button" data-starter-idx="${idx}"
+        class="starter-chip px-3 py-1.5 bg-[#FBF9F5] hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-full text-xs font-semibold text-slate-700 hover:text-blue-800 transition cursor-pointer">
+        ${escapeHtml(s.question)}
+      </button>`
+    )
+    .join("");
+  startersEl.querySelectorAll(".starter-chip").forEach((btn, idx) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("query-input").value = starters[idx].question;
+      submitQuestion(starters[idx].question);
+    });
+  });
+}
+
+async function submitQuestion(rawQuestion) {
+  const question = String(rawQuestion ?? document.getElementById("query-input").value).trim();
+  if (!question) return;
+
+  const entry = getSchemaEntry(activeDb);
+  if (!entry) return;
+
+  const btnSubmit = document.getElementById("btn-submit");
+  const btnText = document.getElementById("btn-submit-text");
+  btnSubmit.disabled = true;
+  btnText.textContent = "RUNNING...";
+  startLiveQueryTimer();
+
+  try {
+    const starterSql = matchStarterSql(entry, question);
+    if (starterSql) {
+      const execRes = runQuery(activeDb, starterSql, { readOnly: true });
+      lastQueryState = { db: activeDb, question, sql: starterSql, columns: execRes.columns, rows: execRes.rows };
+      renderExecutionOutput(starterSql, execRes, {
+        source: "Fast-Path",
+        ttftMs: null,
+        genMs: null,
+        tokensPerSec: null,
+      });
+      return;
+    }
+
+    const cachedSql = getCachedSql(activeDb, question);
+    if (cachedSql) {
+      const execRes = runQuery(activeDb, cachedSql, { readOnly: true });
+      if (execRes.success) {
+        lastQueryState = { db: activeDb, question, sql: cachedSql, columns: execRes.columns, rows: execRes.rows };
+        renderExecutionOutput(cachedSql, execRes, {
+          source: "Cache",
+          ttftMs: null,
+          genMs: null,
+          tokensPerSec: null,
+        });
+        return;
+      }
+    }
+
+    const fastSql = matchFastPathSql(entry, question);
+    if (fastSql) {
+      const execRes = runQuery(activeDb, fastSql, { readOnly: true });
+      if (execRes.success) {
+        setCachedSql(activeDb, question, fastSql);
+        lastQueryState = { db: activeDb, question, sql: fastSql, columns: execRes.columns, rows: execRes.rows };
+        renderExecutionOutput(fastSql, execRes, {
+          source: "Fast-Path",
+          ttftMs: null,
+          genMs: null,
+          tokensPerSec: null,
+        });
+        return;
+      }
+    }
+
+    const caps = await probeWebGpuCapabilities();
+    shaderF16Enabled = caps.shaderF16;
+    if (!caps.available) {
+      renderExecutionOutput(
+        "-- WebGPU unavailable for free-form natural language inference.",
+        {
+          success: false,
+          columns: [],
+          rows: [],
+          rowCount: 0,
+          totalRowCount: 0,
+          truncated: false,
+          execMs: 0,
+          error: "WebGPU is unavailable in this browser. Use Starter Queries, Fast-Path lookups, or the SQL Console.",
+        },
+        { source: "WebGPU Missing", ttftMs: null, genMs: null, tokensPerSec: null }
+      );
+      return;
+    }
+
+    if (!isModelReady(modelMode)) {
+      btnText.textContent = "LOADING AI...";
+      await ensureModelLoaded(modelMode);
+      resetLiveQueryTimerStart();
+    }
+    btnText.textContent = "STREAMING...";
+
+    const modeDesc = getModeDescriptor(modelMode, shaderF16Enabled);
+    const gen = await generateSqlWithWebLlm({
+      modeKey: modelMode,
+      schemaEntry: entry,
+      question,
+      onToken: (partialSql) => renderSqlPreview(partialSql, false),
+    });
+
+    let finalSql = gen.sql;
+    let execRes = runQuery(activeDb, finalSql, { readOnly: true });
+    let sourceLabel = modeDesc.badge;
+    const totalTtft = gen.ttftMs;
+    let totalGen = gen.genMs;
+    let finalTokSec = gen.tokensPerSec;
+
+    if (!execRes.success) {
+      btnText.textContent = "REPAIRING...";
+      const repair = await repairSqlWithWebLlm({
+        modeKey: modelMode,
+        schemaEntry: entry,
+        question,
+        failedSql: finalSql,
+        sqliteError: execRes.error || "Unknown SQLite error",
+        onToken: (partialSql) => renderSqlPreview(partialSql, false),
+      });
+      finalSql = repair.sql;
+      execRes = runQuery(activeDb, finalSql, { readOnly: true });
+      sourceLabel = "Repair";
+      totalGen = Number((totalGen + repair.genMs).toFixed(1));
+      finalTokSec = repair.tokensPerSec || finalTokSec;
+    }
+
+    if (execRes.success && finalSql) {
+      setCachedSql(activeDb, question, finalSql);
+    }
+
+    lastQueryState = { db: activeDb, question, sql: finalSql, columns: execRes.columns, rows: execRes.rows };
+    renderExecutionOutput(finalSql, execRes, {
+      source: sourceLabel,
+      ttftMs: totalTtft,
+      genMs: totalGen,
+      tokensPerSec: finalTokSec,
+    });
+  } catch (err) {
+    renderExecutionOutput(
+      "-- Inference error",
+      {
+        success: false,
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        totalRowCount: 0,
+        truncated: false,
+        execMs: 0,
+        error: err?.message || String(err),
+      },
+      { source: "Error", ttftMs: null, genMs: null, tokensPerSec: null }
+    );
+  } finally {
+    btnSubmit.disabled = false;
+    btnText.textContent = "TRANSLATE & RUN";
+  }
+}
+
+async function submitRefinement() {
+  const input = document.getElementById("refine-input");
+  const correction = String(input?.value || "").trim();
+  if (!correction || !lastQueryState) return;
+  const entry = getSchemaEntry(lastQueryState.db || activeDb);
+  if (!entry) return;
+
+  const btn = document.getElementById("btn-refine-sql");
+  const txt = document.getElementById("btn-refine-text");
+  btn.disabled = true;
+  txt.textContent = "REFINING...";
+  startLiveQueryTimer();
+
+  try {
+    if (!isModelReady(modelMode)) {
+      await ensureModelLoaded(modelMode);
+      resetLiveQueryTimerStart();
+    }
+    const modeDesc = getModeDescriptor(modelMode, shaderF16Enabled);
+    const ref = await refineSqlWithWebLlm({
+      modeKey: modelMode,
+      schemaEntry: entry,
+      question: lastQueryState.question,
+      previousSql: lastQueryState.sql,
+      correction,
+      onToken: (partialSql) => renderSqlPreview(partialSql, false),
+    });
+    const execRes = runQuery(entry.db_id, ref.sql, { readOnly: true });
+    lastQueryState = {
+      db: entry.db_id,
+      question: `${lastQueryState.question} (${correction})`,
+      sql: ref.sql,
+      columns: execRes.columns,
+      rows: execRes.rows,
+    };
+    input.value = "";
+    renderExecutionOutput(ref.sql, execRes, {
+      source: modeDesc.badge,
+      ttftMs: ref.ttftMs,
+      genMs: ref.genMs,
+      tokensPerSec: ref.tokensPerSec,
+    });
+  } catch (err) {
+    renderExecutionOutput(
+      lastQueryState.sql,
+      {
+        success: false,
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        totalRowCount: 0,
+        truncated: false,
+        execMs: 0,
+        error: err?.message || String(err),
+      },
+      { source: "Error", ttftMs: null, genMs: null, tokensPerSec: null }
+    );
+  } finally {
+    btn.disabled = false;
+    txt.textContent = "✨ Refine SQL";
+  }
+}
+
+function openPreviewModal() {
+  const entry = getSchemaEntry(activeDb);
+  if (!entry) return;
+  const modal = document.getElementById("modal-preview");
+  const title = document.getElementById("modal-title");
+  const body = document.getElementById("modal-body");
+  title.textContent = `Database Records: ${entry.display_name}`;
+  const preview = getPreviewData(activeDb, 5);
+  body.innerHTML = Object.entries(preview)
+    .map(
+      ([tName, data]) => `
+      <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+        <div class="px-5 py-3 bg-[#FBF9F5] border-b border-slate-200 font-bold text-xs text-slate-800 uppercase tracking-wider flex items-center justify-between">
+          <span class="flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#2B47FC]"></span>
+            <span class="font-serif">${escapeHtml(tName)}</span>
+          </span>
+          <span class="text-[10px] text-slate-400 font-mono font-bold">${data.rows.length} preview rows</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
+              <tr>${data.columns.map((c) => `<th class="px-4 py-2.5">${escapeHtml(c)}</th>`).join("")}</tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 font-mono text-xs text-slate-800">
+              ${data.rows.map((r) => `<tr class="hover:bg-slate-50 transition">${r.map((v) => `<td class="px-4 py-2 font-medium">${v !== null ? escapeHtml(v) : '<span class="text-slate-400 italic">NULL</span>'}</td>`).join("")}</tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>`
+    )
+    .join("");
+  modal.classList.remove("hidden");
+}
+
+function switchAddTab(tab) {
+  currentAddTab = tab;
+  document.getElementById("add-db-error").classList.add("hidden");
+  const tabs = [
+    { id: "sqlite", btn: "add-tab-btn-sqlite", content: "add-content-sqlite" },
+    { id: "sql", btn: "add-tab-btn-sql", content: "add-content-sql" },
+    { id: "csv", btn: "add-tab-btn-csv", content: "add-content-csv" },
+  ];
+  for (const t of tabs) {
+    const btnEl = document.getElementById(t.btn);
+    const contentEl = document.getElementById(t.content);
+    if (t.id === tab) {
+      btnEl.className = "px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition";
+      contentEl.classList.remove("hidden");
+    } else {
+      btnEl.className = "px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition";
+      contentEl.classList.add("hidden");
+    }
+  }
+}
+
+async function handleCreateCustomDb() {
+  const dbId = document.getElementById("new-db-id").value.trim();
+  const displayName = document.getElementById("new-db-name").value.trim();
+  const rawNotes = document.getElementById("new-db-notes").value.trim();
+  const notes = rawNotes ? rawNotes.split("\n").map((s) => s.trim()).filter(Boolean) : [];
+  const errEl = document.getElementById("add-db-error");
+  errEl.classList.add("hidden");
+
+  try {
+    if (!dbId) throw new Error("Please provide a unique Database ID.");
+    let entry;
+    if (currentAddTab === "sqlite") {
+      const file = document.getElementById("sqlite-file-input").files?.[0];
+      if (!file) throw new Error("Please select an SQLite database file (.db or .sqlite).");
+      const buf = await file.arrayBuffer();
+      entry = registerCustomSqliteBytes(dbId, displayName, buf, notes);
+    } else if (currentAddTab === "sql") {
+      const sqlScript = document.getElementById("sql-script-input").value.trim();
+      if (!sqlScript) throw new Error("SQL script cannot be empty.");
+      entry = createCustomDbFromSqlScript(dbId, displayName, sqlScript, notes);
+    } else {
+      const files = document.getElementById("csv-files-input").files;
+      if (!files || files.length === 0) throw new Error("Please select at least one CSV file.");
+      entry = await createCustomDbFromCsvFiles(dbId, displayName, files, notes);
+    }
+
+    document.getElementById("modal-add-db").classList.add("hidden");
+    document.getElementById("new-db-id").value = "";
+    document.getElementById("new-db-name").value = "";
+    document.getElementById("new-db-notes").value = "";
+    activeDb = entry.db_id;
+    renderSchemaSelect();
+  } catch (err) {
+    errEl.textContent = err?.message || String(err);
+    errEl.classList.remove("hidden");
+  }
+}
+
+function showCustSuccess(msg) {
+  document.getElementById("cust-alert-success-text").textContent = msg;
+  document.getElementById("cust-alert-success").classList.remove("hidden");
+  document.getElementById("cust-alert-error").classList.add("hidden");
+}
+
+function showCustError(msg) {
+  document.getElementById("cust-alert-error-text").textContent = msg;
+  document.getElementById("cust-alert-error").classList.remove("hidden");
+  document.getElementById("cust-alert-success").classList.add("hidden");
+}
+
+function insertSqlSnippet(type) {
+  const entry = getSchemaEntry(activeDb);
+  const firstTbl = Object.keys(entry?.tables || {})[0] || "records";
+  let snippet = "";
+  if (type === "add_table") {
+    snippet = `-- Create a new table in '${activeDb}'\nCREATE TABLE projects (\n  id INTEGER PRIMARY KEY,\n  name TEXT,\n  budget REAL\n);\n\nINSERT INTO projects VALUES (1, 'Neural Search', 50000.0);\nINSERT INTO projects VALUES (2, 'AST Compiler', 85000.0);`;
+  } else if (type === "add_col") {
+    snippet = `ALTER TABLE ${firstTbl} ADD COLUMN priority_level TEXT DEFAULT 'Normal';`;
+  } else if (type === "insert_row") {
+    const cols = entry?.tables?.[firstTbl]?.columns || [];
+    if (cols.length > 0) {
+      const colNames = cols.map(([c]) => c).join(", ");
+      const vals = cols
+        .map(([, t], idx) => {
+          const up = String(t).toUpperCase();
+          if (idx === 0 && up.includes("INT")) return "999";
+          if (up.includes("INT") || up.includes("BOOL")) return "1";
+          if (up.includes("DEC") || up.includes("FLOAT") || up.includes("REAL")) return "1000.0";
+          if (up.includes("DATE")) return "'2025-01-15'";
+          return "'Sample'";
+        })
+        .join(", ");
+      snippet = `INSERT INTO ${firstTbl} (${colNames})\nVALUES (${vals});`;
+    } else {
+      snippet = `INSERT INTO ${firstTbl} VALUES (999, 'Example Value');`;
+    }
+  } else if (type === "update_row") {
+    snippet = `UPDATE ${firstTbl}\nSET priority_level = 'High'\nWHERE id = 1;`;
+  }
+  const input = document.getElementById("cust-sql-input");
+  input.value = snippet;
+  input.focus();
+}
+
+function switchCustTab(tab) {
+  currentCustTab = tab;
+  document.getElementById("cust-alert-success").classList.add("hidden");
+  document.getElementById("cust-alert-error").classList.add("hidden");
+  const tabs = [
+    { id: "sql", btn: "cust-tab-btn-sql", content: "cust-content-sql" },
+    { id: "csv", btn: "cust-tab-btn-csv", content: "cust-content-csv" },
+    { id: "ddl", btn: "cust-tab-btn-ddl", content: "cust-content-ddl" },
+  ];
+  for (const t of tabs) {
+    const btnEl = document.getElementById(t.btn);
+    const contentEl = document.getElementById(t.content);
+    if (t.id === tab) {
+      btnEl.className = "px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition";
+      contentEl.classList.remove("hidden");
+    } else {
+      btnEl.className = "px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition";
+      contentEl.classList.add("hidden");
+    }
+  }
+
+  document.getElementById("btn-submit-cust-sql").classList.toggle("hidden", tab !== "sql");
+  document.getElementById("btn-submit-cust-csv").classList.toggle("hidden", tab !== "csv");
+
+  if (tab === "ddl") {
+    const entry = getSchemaEntry(activeDb);
+    const codeEl = document.getElementById("cust-ddl-code");
+    codeEl.textContent = entry?.ddl || "-- No tables found";
+    if (window.hljs) {
+      codeEl.removeAttribute("data-highlighted");
+      window.hljs.highlightElement(codeEl);
+    }
+  }
+}
+
+function openCustomizeDbModal() {
+  const entry = getSchemaEntry(activeDb);
+  if (!entry) return;
+  document.getElementById("cust-modal-db-title").textContent = entry.display_name || activeDb.toUpperCase();
+  const badge = document.getElementById("cust-modal-status-badge");
+  const resetTop = document.getElementById("btn-cust-reset-top");
+  const resetBottom = document.getElementById("btn-cust-reset-bottom");
+
+  if (entry.is_customized_builtin) {
+    badge.className = "px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-900 border border-amber-300";
+    badge.textContent = "Customized Built-in";
+    resetTop.classList.remove("hidden");
+    resetBottom.classList.remove("hidden");
+  } else if (entry.is_custom) {
+    badge.className = "px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-purple-100 text-purple-900 border border-purple-300";
+    badge.textContent = "Custom Database";
+    resetTop.classList.add("hidden");
+    resetBottom.classList.add("hidden");
+  } else {
+    badge.className = "px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-700 border border-slate-300";
+    badge.textContent = "Built-in (Default)";
+    resetTop.classList.add("hidden");
+    resetBottom.classList.add("hidden");
+  }
+
+  document.getElementById("cust-notes-input").value = (entry.glossary || []).join("\n");
+  switchCustTab("sql");
+  if (!document.getElementById("cust-sql-input").value.trim()) {
+    insertSqlSnippet("add_table");
+  }
+  document.getElementById("modal-customize-db").classList.remove("hidden");
+}
+
+function handleCustSqlExecute() {
+  const sql = document.getElementById("cust-sql-input").value.trim();
+  if (!sql) {
+    showCustError("SQL script cannot be empty.");
+    return;
+  }
+  try {
+    customizeDbWithSql(activeDb, sql);
+    clearCacheForDb(activeDb);
+    renderSchemaSelect();
+    openCustomizeDbModal();
+    showCustSuccess(`Database '${activeDb}' updated in browser SQLite!`);
+  } catch (err) {
+    showCustError(err?.message || String(err));
+  }
+}
+
+async function handleCustCsvUpload() {
+  const files = document.getElementById("cust-csv-input").files;
+  if (!files || files.length === 0) {
+    showCustError("Please select at least one CSV file.");
+    return;
+  }
+  try {
+    await addCsvToDb(activeDb, files);
+    clearCacheForDb(activeDb);
+    document.getElementById("cust-csv-input").value = "";
+    renderSchemaSelect();
+    openCustomizeDbModal();
+    showCustSuccess(`Imported CSV table(s) into '${activeDb}'!`);
+  } catch (err) {
+    showCustError(err?.message || String(err));
+  }
+}
+
+function handleCustReset() {
+  if (resetBuiltinDb(activeDb)) {
+    clearCacheForDb(activeDb);
+    renderSchemaSelect();
+    openCustomizeDbModal();
+    showCustSuccess(`Reset '${activeDb}' back to factory default schema and seed data.`);
+  }
+}
+
+function handleSaveGlossaryNotes() {
+  const raw = document.getElementById("cust-notes-input").value;
+  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+  saveGlossaryNotes(activeDb, lines);
+  clearCacheForDb(activeDb);
+  showCustSuccess(`Saved ${lines.length} column glossary note(s) for '${activeDb}'.`);
+}
+
+function handleRunConsoleSql() {
+  const sql = document.getElementById("custom-sql-input").value.trim();
+  if (!sql) return;
+  const res = runQuery(activeDb, sql, { readOnly: false });
+  const container = document.getElementById("custom-results-container");
+  const meta = document.getElementById("custom-meta");
+  const head = document.getElementById("custom-table-head");
+  const body = document.getElementById("custom-table-body");
+  container.classList.remove("hidden");
+
+  if (!res.success) {
+    meta.textContent = `Error (${res.execMs.toFixed(1)}ms)`;
+    head.innerHTML = '<tr><th class="p-3 text-rose-600 font-bold">Execution Error</th></tr>';
+    body.innerHTML = `<tr><td class="p-3 text-rose-700 font-mono text-xs">${escapeHtml(res.error)}</td></tr>`;
+    return;
+  }
+
+  meta.textContent = `${res.rowCount} rows (${res.execMs.toFixed(1)}ms)`;
+  head.innerHTML = `<tr>${res.columns.map((c) => `<th class="px-4 py-2 font-bold">${escapeHtml(c)}</th>`).join("")}</tr>`;
+  body.innerHTML = res.rows
+    .map(
+      (r, idx) => `
+      <tr class="${idx % 2 === 0 ? "bg-white" : "bg-slate-50"}">
+        ${r.map((v, cIdx) => `<td class="px-4 py-2">${formatTableCell(v, res.columns[cIdx])}</td>`).join("")}
+      </tr>`
+    )
+    .join("");
+  renderSchemaSelect();
+}
+
+function bindEvents() {
+  document.getElementById("db-select").addEventListener("change", (e) => {
+    activeDb = e.target.value;
+    onActiveDbChanged();
+  });
+
+  document.getElementById("btn-submit").addEventListener("click", () => submitQuestion());
+  document.getElementById("query-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitQuestion();
+  });
+  document.getElementById("btn-clear-query").addEventListener("click", () => {
+    const inp = document.getElementById("query-input");
+    inp.value = "";
+    inp.focus();
+  });
+
+  document.querySelectorAll("[data-arc-prompt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetDb = btn.getAttribute("data-arc-db") || "university";
+      const prompt = btn.getAttribute("data-arc-prompt");
+      if (getSchemaEntry(targetDb)) {
+        activeDb = targetDb;
+        document.getElementById("db-select").value = activeDb;
+        onActiveDbChanged();
+      }
+      document.getElementById("query-input").value = prompt;
+      submitQuestion(prompt);
+    });
+  });
+
+  document.getElementById("btn-copy-sql").addEventListener("click", () => {
+    const sqlText = document.getElementById("sql-code").textContent;
+    navigator.clipboard.writeText(sqlText);
+    const lbl = document.getElementById("copy-text");
+    lbl.textContent = "Copied!";
+    setTimeout(() => {
+      lbl.textContent = "Copy Query";
+    }, 1800);
+  });
+
+  document.getElementById("btn-export-csv").addEventListener("click", () => {
+    if (!lastQueryState || !lastQueryState.columns?.length) return;
+    exportRowsToCsv(lastQueryState.columns, lastQueryState.rows || []);
+  });
+
+  document.getElementById("btn-toggle-chart").addEventListener("click", (e) => {
+    const box = document.getElementById("auto-chart-container");
+    const isHidden = box.classList.toggle("hidden");
+    e.currentTarget.textContent = isHidden ? "📊 Show Chart" : "📊 Hide Chart";
+  });
+
+  document.getElementById("btn-refine-sql").addEventListener("click", submitRefinement);
+  document.getElementById("refine-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitRefinement();
+  });
+
+  document.getElementById("mode-fast-btn").addEventListener("click", () => switchModelMode("fast"));
+  document.getElementById("mode-accurate-btn").addEventListener("click", () => switchModelMode("accurate"));
+
+  document.getElementById("btn-open-preview").addEventListener("click", openPreviewModal);
+  document.getElementById("modal-close").addEventListener("click", () => {
+    document.getElementById("modal-preview").classList.add("hidden");
+  });
+
+  document.getElementById("btn-open-add-db").addEventListener("click", () => switchAddOpen());
+  document.getElementById("btn-quick-add").addEventListener("click", () => switchAddOpen());
+  document.getElementById("modal-add-close").addEventListener("click", () => {
+    document.getElementById("modal-add-db").classList.add("hidden");
+  });
+  document.getElementById("btn-cancel-add-db").addEventListener("click", () => {
+    document.getElementById("modal-add-db").classList.add("hidden");
+  });
+  document.getElementById("btn-submit-add-db").addEventListener("click", handleCreateCustomDb);
+  document.getElementById("add-tab-btn-sqlite").addEventListener("click", () => switchAddTab("sqlite"));
+  document.getElementById("add-tab-btn-sql").addEventListener("click", () => switchAddTab("sql"));
+  document.getElementById("add-tab-btn-csv").addEventListener("click", () => switchAddTab("csv"));
+
+  document.getElementById("btn-open-customize").addEventListener("click", openCustomizeDbModal);
+  document.getElementById("btn-quick-customize").addEventListener("click", openCustomizeDbModal);
+  document.getElementById("modal-cust-close").addEventListener("click", () => {
+    document.getElementById("modal-customize-db").classList.add("hidden");
+  });
+  document.getElementById("btn-cancel-cust-db").addEventListener("click", () => {
+    document.getElementById("modal-customize-db").classList.add("hidden");
+  });
+  document.getElementById("cust-tab-btn-sql").addEventListener("click", () => switchCustTab("sql"));
+  document.getElementById("cust-tab-btn-csv").addEventListener("click", () => switchCustTab("csv"));
+  document.getElementById("cust-tab-btn-ddl").addEventListener("click", () => switchCustTab("ddl"));
+  document.getElementById("btn-submit-cust-sql").addEventListener("click", handleCustSqlExecute);
+  document.getElementById("btn-submit-cust-csv").addEventListener("click", handleCustCsvUpload);
+  document.getElementById("btn-cust-reset-top").addEventListener("click", handleCustReset);
+  document.getElementById("btn-cust-reset-bottom").addEventListener("click", handleCustReset);
+  document.getElementById("btn-save-cust-notes").addEventListener("click", handleSaveGlossaryNotes);
+  document.getElementById("cust-alert-success-close").addEventListener("click", () => {
+    document.getElementById("cust-alert-success").classList.add("hidden");
+  });
+  document.getElementById("cust-alert-error-close").addEventListener("click", () => {
+    document.getElementById("cust-alert-error").classList.add("hidden");
+  });
+  document.getElementById("btn-copy-ddl").addEventListener("click", () => {
+    navigator.clipboard.writeText(document.getElementById("cust-ddl-code").textContent);
+    const lbl = document.getElementById("copy-ddl-text");
+    lbl.textContent = "Copied!";
+    setTimeout(() => {
+      lbl.textContent = "Copy DDL";
+    }, 1800);
+  });
+  document.querySelectorAll(".snippet-btn").forEach((btn) => {
+    btn.addEventListener("click", () => insertSqlSnippet(btn.getAttribute("data-snippet")));
+  });
+
+  document.getElementById("btn-delete-custom-db").addEventListener("click", () => {
+    if (deleteCustomDb(activeDb)) {
+      activeDb = "university";
+      renderSchemaSelect();
+    }
+  });
+
+  document.getElementById("btn-toggle-sql-console").addEventListener("click", () => {
+    document.getElementById("modal-sql-console").classList.remove("hidden");
+  });
+  document.getElementById("modal-sql-close").addEventListener("click", () => {
+    document.getElementById("modal-sql-console").classList.add("hidden");
+  });
+  document.getElementById("btn-run-custom").addEventListener("click", handleRunConsoleSql);
+
+  window.addEventListener("click", (e) => {
+    if (e.target === document.getElementById("modal-preview")) document.getElementById("modal-preview").classList.add("hidden");
+    if (e.target === document.getElementById("modal-add-db")) document.getElementById("modal-add-db").classList.add("hidden");
+    if (e.target === document.getElementById("modal-customize-db")) document.getElementById("modal-customize-db").classList.add("hidden");
+    if (e.target === document.getElementById("modal-sql-console")) document.getElementById("modal-sql-console").classList.add("hidden");
+  });
+}
+
+function switchAddOpen() {
+  document.getElementById("add-db-error").classList.add("hidden");
+  document.getElementById("modal-add-db").classList.remove("hidden");
+}
+
+function switchModelMode(nextMode) {
+  if (nextMode === modelMode) return;
+  modelMode = nextMode;
+  const fastBtn = document.getElementById("mode-fast-btn");
+  const accBtn = document.getElementById("mode-accurate-btn");
+  if (modelMode === "fast") {
+    fastBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-900 text-white transition";
+    accBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold text-slate-600 hover:text-slate-900 transition";
+  } else {
+    accBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold bg-[#2B47FC] text-white transition";
+    fastBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold text-slate-600 hover:text-slate-900 transition";
+  }
+  startBackgroundAiLoad(modelMode);
+}
+
+async function init() {
+  bindEvents();
+  try {
+    await initSqlEngine("./data/schemas.json");
+    renderSchemaSelect();
+    const firstEntry = getSchemaEntry(activeDb);
+    if (firstEntry?.starter_questions?.[0]) {
+      const firstStarter = firstEntry.starter_questions[0];
+      document.getElementById("query-input").value = firstStarter.question;
+      startLiveQueryTimer();
+      const execRes = runQuery(activeDb, firstStarter.sql, { readOnly: true });
+      lastQueryState = {
+        db: activeDb,
+        question: firstStarter.question,
+        sql: firstStarter.sql,
+        columns: execRes.columns,
+        rows: execRes.rows,
+      };
+      renderExecutionOutput(firstStarter.sql, execRes, {
+        source: "Fast-Path",
+        ttftMs: null,
+        genMs: null,
+        tokensPerSec: null,
+      });
+    }
+    startBackgroundAiLoad(modelMode);
+  } catch (err) {
+    setAiHeaderStatus("SQLite Init Failed", "bg-rose-50 text-rose-800 border-rose-300");
+    console.error(err);
+  }
+}
+
+window.addEventListener("DOMContentLoaded", init);

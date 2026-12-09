@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NeuralSQL - Static Browser WebLLM &amp; SQLite Engine</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%232B47FC'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Georgia,serif' font-size='34' font-weight='bold' fill='white'%3EN%3C/text%3E%3C/svg%3E">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/sql.min.js"></script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;0,9..144,800;1,9..144,500;1,9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Fraunces"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            dribbble: {
+              blue: '#2B47FC',
+              mint: '#C7EED8',
+              mintDark: '#0D5A36',
+              yellow: '#FDF1C9',
+              yellowDark: '#854D0E',
+              lilac: '#EAE6FE',
+              lilacDark: '#5B21B6',
+              cream: '#FBF9F5',
+              coral: '#FFDEE2',
+              dark: '#0F172A',
+            }
+          },
+          boxShadow: {
+            'bento': '0 8px 30px rgba(15, 23, 42, 0.06)',
+            'bento-hover': '0 16px 40px rgba(15, 23, 42, 0.1)',
+            'pill': '0 2px 10px rgba(0, 0, 0, 0.08)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #fbf9f5; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes modalPop {
+      0% { opacity: 0; transform: scale(0.94) translateY(12px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .animate-slide-up { animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .animate-modal { animation: modalPop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    pre code.hljs {
+      background: transparent !important;
+      padding: 0 !important;
+      font-size: 0.9rem !important;
+      line-height: 1.7 !important;
+      color: #0f172a !important;
+    }
+    .hljs-keyword, .hljs-built_in { color: #2b47fc !important; font-weight: 800 !important; }
+    .hljs-title.function_, .hljs-function { color: #7c3aed !important; font-weight: 700 !important; }
+    .hljs-string { color: #059669 !important; font-weight: 600 !important; }
+    .hljs-number { color: #d97706 !important; font-weight: 700 !important; }
+    .hljs-comment { color: #94a3b8 !important; font-style: italic !important; }
+    .hljs-operator { color: #e11d48 !important; font-weight: 600 !important; }
+
+    .arc-swatch {
+      width: 60px;
+      height: 90px;
+      border-top-left-radius: 9999px;
+      border-top-right-radius: 9999px;
+      border: 2px solid #0f172a;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .arc-swatch:hover {
+      transform: translateY(-8px);
+      box-shadow: 0 10px 20px -3px rgba(0, 0, 0, 0.15);
+    }
+  </style>
+</head>
+<body class="bg-[#FBF9F5] text-slate-800 min-h-screen flex flex-col antialiased selection:bg-[#2B47FC] selection:text-white">
+
+  <header class="bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 transition-all duration-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+
+      <div class="flex items-center space-x-3.5">
+        <div class="w-11 h-11 rounded-full bg-[#2B47FC] text-white flex items-center justify-center font-serif text-xl font-bold shadow-md shadow-blue-500/20">
+          N
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base font-extrabold text-slate-900 tracking-tight">NeuralSQL</h1>
+            <span class="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold bg-[#C7EED8] text-[#0D5A36] border border-[#A2DFBB] rounded-full">
+              ● 100% Browser Static
+            </span>
+            <span id="ai-status-pill" class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-900 border border-amber-300 rounded-full">
+              AI 0.5B: 0%
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 font-medium">In-Browser WebLLM (WebGPU) + Fast-Path + sql.js WASM Sandbox</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-full border border-slate-200">
+          <button id="mode-fast-btn" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-900 text-white transition">
+            Fast 0.5B
+          </button>
+          <button id="mode-accurate-btn" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-bold text-slate-600 hover:text-slate-900 transition">
+            Accurate 1.5B
+          </button>
+        </div>
+        <button id="btn-open-preview" class="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-full font-bold text-slate-700 transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+          🔍 Preview Tables
+        </button>
+        <button id="btn-open-customize" class="px-3.5 py-2 bg-white hover:bg-blue-50/60 border border-blue-400 text-blue-700 rounded-full font-bold transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0 flex items-center space-x-1.5">
+          <span>⚙️ Customize Active DB</span>
+        </button>
+        <button id="btn-open-add-db" class="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-full font-bold text-slate-700 transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+          + Add Database
+        </button>
+        <button id="btn-toggle-sql-console" class="px-4 py-2 bg-slate-950 hover:bg-slate-800 text-white rounded-full font-extrabold tracking-wide transition shadow-md hover:-translate-y-0.5 active:translate-y-0">
+          SQL Console
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <section class="max-w-5xl mx-auto px-4 pt-10 pb-6 text-center space-y-3">
+    <h2 class="text-3xl sm:text-4xl md:text-5xl font-serif font-bold text-slate-950 tracking-tight leading-[1.15]">
+      Translating English into
+      <span class="inline-block px-4 py-0.5 bg-[#2B47FC] text-white rounded-full -rotate-2 shadow-sm font-serif italic mx-1 font-semibold text-3xl sm:text-4xl md:text-5xl">production</span>
+      SQL queries, instantly
+    </h2>
+    <p class="text-sm md:text-base text-slate-500 font-medium max-w-2xl mx-auto leading-relaxed">
+      Zero backend required. Repeated &amp; simple lookups resolve in milliseconds via Cache and Fast-Path, while complex SQL streams live via WebGPU directly against browser SQLite.
+    </p>
+  </section>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+    <div id="webgpu-notice" class="hidden mb-6 p-4 bg-amber-50 border-2 border-amber-300 text-amber-950 rounded-3xl text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow-bento">
+      <span id="webgpu-notice-text">WebGPU is unavailable in this browser.</span>
+      <span class="font-mono text-[11px] text-amber-800">SQLite Console + CSV/.db + Starter &amp; Fast-Path Active</span>
+    </div>
+  </div>
+
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-12 space-y-6">
+
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+
+      <div class="md:col-span-5 bg-[#2B47FC] text-white p-6 sm:p-7 rounded-[32px] shadow-bento flex flex-col justify-between relative overflow-hidden group min-h-[360px] border-2 border-blue-800">
+        <div class="space-y-2 z-10">
+          <span class="text-[11px] font-mono tracking-widest uppercase text-blue-200 font-bold block">100% Browser WebLLM + sql.js</span>
+          <h3 class="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-white leading-snug">
+            Ask your database<br>in plain English
+          </h3>
+        </div>
+
+        <div class="my-5 z-10 space-y-2">
+          <div class="relative">
+            <input id="query-input" type="text"
+              placeholder="e.g. Top two highest-paid instructors in each department"
+              class="w-full pl-4 pr-10 py-3.5 bg-white text-slate-900 placeholder:text-slate-400 font-semibold text-xs sm:text-sm rounded-2xl border-2 border-blue-900/40 focus:outline-none focus:ring-4 focus:ring-white/30 shadow-inner transition">
+            <button id="btn-clear-query" class="absolute right-3 top-3.5 text-slate-400 hover:text-slate-600 font-bold text-xs">✕</button>
+          </div>
+          <div class="flex justify-between items-center text-[10px] text-blue-100 font-mono">
+            <span>Press <kbd class="px-1.5 py-0.5 bg-blue-800 rounded text-white font-bold">Enter ↵</kbd></span>
+            <span id="active-db-badge" class="font-bold uppercase tracking-wider bg-blue-900/60 px-2 py-0.5 rounded-full border border-blue-400/30">UNIVERSITY</span>
+          </div>
+        </div>
+
+        <div class="absolute -right-6 -bottom-6 w-52 h-52 rounded-full border-2 border-white/20 bg-blue-500/20 pointer-events-none"></div>
+        <div class="hidden 2xl:flex absolute right-6 top-8 w-14 h-14 rounded-full border-2 border-black bg-white text-slate-900 items-center justify-center font-bold text-xs shadow-md pointer-events-none">
+          🎓 CS
+        </div>
+        <div class="hidden 2xl:flex absolute right-6 bottom-6 w-12 h-12 rounded-full border-2 border-black bg-[#C7EED8] text-[#0D5A36] items-center justify-center font-bold text-xs shadow-md pointer-events-none">
+          💰 125k
+        </div>
+
+        <div class="z-10 pt-2">
+          <button id="btn-submit" class="w-full sm:w-auto px-7 py-3 bg-black hover:bg-slate-900 text-white rounded-full font-extrabold text-xs tracking-wider uppercase transition shadow-pill flex items-center justify-center space-x-2 hover:-translate-y-0.5 active:translate-y-0">
+            <span id="btn-submit-text">TRANSLATE &amp; RUN</span>
+            <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="md:col-span-3 bg-[#FFDEE2] p-6 rounded-[32px] shadow-bento border-2 border-[#F8B4BD] flex flex-col justify-between hover:shadow-bento-hover transition-all duration-300">
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-rose-900 font-bold block mb-2">Browser Sandbox</span>
+          <div class="space-y-2 mb-4">
+            <div class="p-3 bg-white/90 border border-slate-900/10 rounded-2xl flex items-center space-x-3 shadow-xs">
+              <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center font-bold text-sm">🎓</div>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-extrabold text-slate-800 truncate">University Schema</div>
+                <div class="text-[10px] text-slate-500">instructors, departments</div>
+              </div>
+            </div>
+            <div class="p-3 bg-white/90 border border-slate-900/10 rounded-2xl flex items-center space-x-3 shadow-xs">
+              <div class="w-8 h-8 rounded-xl bg-purple-100 text-purple-800 flex items-center justify-center font-bold text-sm">💼</div>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-extrabold text-slate-800 truncate">9 Built-In + Custom DBs</div>
+                <div class="text-[10px] text-slate-500">CSV, .db &amp; DDL scripts</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-base font-serif font-bold text-rose-950">
+            Zero-Wait Cache &amp;<br>Fast-Path Engine
+          </h4>
+          <p class="text-[11px] text-rose-900/80 mt-1 font-medium">Instant localStorage LRU cache and deterministic lookups while AI warms.</p>
+        </div>
+      </div>
+
+      <div class="md:col-span-4 bg-[#C7EED8] p-6 rounded-[32px] shadow-bento border-2 border-[#A2DFBB] flex flex-col justify-between relative overflow-hidden group">
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-[#0D5A36] font-bold block mb-1">Live Telemetry</span>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-[#0D5A36] leading-snug">
+            In-Browser WASM<br>Verification
+          </h3>
+        </div>
+
+        <div class="my-4 bg-white p-4 rounded-2xl border-2 border-slate-900/10 shadow-sm space-y-3 relative">
+          <div class="flex justify-between items-start">
+            <div>
+              <span class="text-[10px] text-slate-400 font-bold uppercase block">Response Time</span>
+              <span id="stat-inf-time" class="text-2xl font-black text-slate-900 font-mono tabular-nums">--</span>
+            </div>
+            <span id="stat-eg-time" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 font-mono">
+              ⚡ Ready WASM
+            </span>
+          </div>
+
+          <div class="h-10 w-full flex items-end">
+            <svg class="w-full h-8 text-emerald-500 overflow-visible" viewBox="0 0 100 25" preserveAspectRatio="none">
+              <path d="M0 20 L20 18 L40 8 L60 16 L80 4 L100 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+
+          <div class="flex justify-between items-center pt-1 border-t border-slate-100 text-[10px]">
+            <span class="font-bold text-slate-500 font-mono">Execution:</span>
+            <span id="badge-eg" class="bg-black text-white px-2 py-0.5 rounded-md font-mono font-bold">VERIFIED 100%</span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-xs font-bold text-[#0D5A36]">
+          <span>sql.js@1.14.2 WASM</span>
+          <span>1-Pass Self-Repair</span>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+
+      <div class="md:col-span-4 bg-[#F5F2EB] p-6 rounded-[32px] shadow-bento border-2 border-slate-300/80 flex flex-col justify-between relative overflow-hidden">
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-slate-500 font-bold block mb-1">Color Pallet • One-Click Prompts</span>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-slate-900 leading-snug">
+            Get Ready to See<br>the Exact SQL
+          </h3>
+          <p class="text-xs text-slate-500 mt-1 font-medium">Click any arc swatch below to execute an instant query on University:</p>
+        </div>
+
+        <div class="pt-6 pb-1 flex items-end justify-center -space-x-3">
+          <button type="button" data-arc-db="university" data-arc-prompt="Top two highest-paid instructors in each department"
+            class="arc-swatch bg-[#C7B9FE] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-purple-950 text-center"
+            title="Top two highest-paid instructors in each department">
+            <span class="text-xs">🏆</span>
+            <span class="truncate w-full">Top 2</span>
+          </button>
+          <button type="button" data-arc-db="university" data-arc-prompt="Total enrollments in each department"
+            class="arc-swatch bg-[#2B47FC] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-white text-center"
+            title="Total enrollments in each department">
+            <span class="text-xs">📊</span>
+            <span class="truncate w-full">Total</span>
+          </button>
+          <button type="button" data-arc-db="university" data-arc-prompt="Find students enrolled in more than one course"
+            class="arc-swatch bg-[#C7EED8] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-[#0D5A36] text-center"
+            title="Find students enrolled in more than one course">
+            <span class="text-xs">🎯</span>
+            <span class="truncate w-full">Having</span>
+          </button>
+          <button type="button" data-arc-db="university" data-arc-prompt="Find instructors ordered by salary desc"
+            class="arc-swatch bg-[#FDF1C9] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-yellow-900 text-center"
+            title="Find instructors ordered by salary desc">
+            <span class="text-xs">⚡</span>
+            <span class="truncate w-full">Sort</span>
+          </button>
+          <button type="button" data-arc-db="university" data-arc-prompt="Average salary of instructors"
+            class="arc-swatch bg-[#FFDEE2] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-rose-950 text-center"
+            title="Average salary of instructors">
+            <span class="text-xs">📈</span>
+            <span class="truncate w-full">Avg</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="md:col-span-4 bg-[#FDF1C9] p-6 rounded-[32px] shadow-bento border-2 border-[#F9E298] flex flex-col justify-between">
+        <div>
+          <div class="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center font-serif font-bold text-sm mb-2 shadow-xs">
+            S
+          </div>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-slate-900 leading-snug">
+            Schemas &amp; Databases
+          </h3>
+          <p class="text-xs text-yellow-900/80 mt-1 font-medium">Switch databases or load your own CSV / .db files locally.</p>
+        </div>
+
+        <div class="my-4 bg-white p-3.5 rounded-2xl border-2 border-slate-900/10 shadow-xs space-y-2.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-extrabold text-slate-800">Active Schema:</span>
+            <select id="db-select" class="bg-slate-100 font-bold text-xs rounded-lg px-2.5 py-1 text-slate-800 border border-slate-300 focus:outline-none cursor-pointer"></select>
+          </div>
+          <div class="p-2 bg-yellow-50/70 border border-yellow-200/60 rounded-xl text-[11px] text-yellow-900 flex items-center justify-between font-mono">
+            <span>Tables loaded:</span>
+            <span id="table-count" class="font-bold">5 tables</span>
+          </div>
+        </div>
+
+        <div class="flex items-center space-x-2 pt-1">
+          <button id="btn-quick-customize" class="flex-1 py-2 px-3 bg-white hover:bg-slate-50 border-2 border-slate-900 text-slate-900 rounded-full font-bold text-xs transition text-center shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+            ⚙️ Customize DB
+          </button>
+          <button id="btn-quick-add" class="flex-1 py-2 px-3 bg-black hover:bg-slate-900 text-white rounded-full font-bold text-xs transition text-center shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+            + Custom DB
+          </button>
+          <button id="btn-delete-custom-db" title="Delete custom database" class="hidden py-2 px-3 bg-rose-50 hover:bg-rose-100 border-2 border-rose-400 text-rose-800 rounded-full font-bold text-xs transition shadow-2xs">
+            🗑
+          </button>
+        </div>
+      </div>
+
+      <div class="md:col-span-4 bg-[#EAE6FE] p-6 rounded-[32px] shadow-bento border-2 border-[#D8CEFD] flex flex-col justify-between relative overflow-hidden">
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-purple-900 font-bold block mb-1">WebGPU KV-Cache</span>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-purple-950 leading-snug">
+            Streaming WebLLM
+          </h3>
+          <p class="text-xs text-purple-800/80 mt-1 font-medium">2048-ctx KV prefix caching, auto shader-f16, and Cache API persistence.</p>
+        </div>
+
+        <div class="my-4 p-3 bg-white/90 rounded-2xl border-2 border-slate-900/10 space-y-1.5 font-mono text-[11px]">
+          <div class="flex justify-between text-slate-600 font-bold">
+            <span>Context / Cache:</span>
+            <span id="beam-val" class="text-purple-700">2048 ctx · LRU 200</span>
+          </div>
+          <div class="flex justify-between text-slate-600">
+            <span>Active Source:</span>
+            <span id="stat-source" class="text-amber-800 font-bold">Fast-Path</span>
+          </div>
+          <div class="flex justify-between text-slate-600">
+            <span>Answer Rows:</span>
+            <span id="stat-row-count" class="text-emerald-700 font-bold">0</span>
+          </div>
+        </div>
+
+        <div class="flex justify-between items-center text-xs font-extrabold text-purple-950">
+          <span>ServiceWorker Warm</span>
+          <span>Zero Server Calls</span>
+        </div>
+      </div>
+
+    </div>
+
+    <div id="sample-prompts-section" class="bg-white/90 px-5 py-3.5 rounded-3xl border border-slate-200/90 shadow-xs flex flex-wrap items-center gap-2">
+      <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 mr-1">Starter Queries:</span>
+      <div id="starter-prompts-list" class="flex flex-wrap gap-2"></div>
+    </div>
+
+    <div id="results-section" class="space-y-6">
+
+      <div class="bg-white rounded-[32px] shadow-bento border-2 border-slate-900/10 overflow-hidden animate-slide-up">
+
+        <div class="px-6 py-4 bg-[#FBF9F5] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="w-3 h-3 rounded-full bg-[#2B47FC]"></span>
+            <h3 class="text-sm font-serif font-bold text-slate-900">1. Generated SQL Query</h3>
+            <span class="text-xs text-slate-400 font-mono">• ANSI SQL compliant</span>
+
+            <div id="live-timer-pill" class="inline-flex items-center space-x-1.5 px-3 py-0.5 rounded-full border border-slate-200 bg-white transition">
+              <span id="live-timer-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span id="live-timer-value" class="font-mono font-bold text-xs text-slate-900" style="font-variant-numeric: tabular-nums;">0.00s</span>
+            </div>
+
+            <div id="latency-breakdown-pill" class="hidden inline-flex flex-wrap items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-mono text-slate-700">
+              <span id="source-badge" class="font-bold text-[#2B47FC]">Fast-Path</span>
+              <span id="latency-metrics"></span>
+            </div>
+          </div>
+
+          <button id="btn-copy-sql" class="px-4 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-full text-xs font-bold text-slate-700 transition flex items-center space-x-1.5 shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+            <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            <span id="copy-text">Copy Query</span>
+          </button>
+        </div>
+
+        <div class="p-6 bg-slate-50/70 border-b border-slate-200">
+          <pre class="m-0 text-sm overflow-x-auto font-mono"><code id="sql-code" class="language-sql text-slate-900 font-bold">-- Initializing SQLite WASM...</code></pre>
+        </div>
+
+        <div class="px-6 py-3 bg-white flex flex-wrap items-center justify-between text-xs text-slate-500 font-medium gap-2">
+          <div class="flex items-center space-x-4">
+            <span>AI Gen: <strong id="footer-inf-time" class="text-slate-800 font-mono font-bold">--</strong></span>
+            <span>SQLite Exec: <strong id="footer-exec-time" class="text-slate-800 font-mono font-bold">--</strong></span>
+            <span>Rows: <strong id="footer-row-count" class="text-slate-800 font-mono font-bold">--</strong></span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span id="footer-engine-badge" class="text-purple-800 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200 font-bold text-[11px]">
+              Fast-Path
+            </span>
+            <span id="footer-sandbox-badge" class="text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 font-bold text-[11px]">
+              ● Verified in Browser sql.js
+            </span>
+          </div>
+        </div>
+
+        <div id="refine-bar" class="hidden px-6 py-3 bg-[#FBF9F5] border-t border-slate-200 flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <input id="refine-input" type="text" placeholder="Refine this SQL (e.g. sort descending, limit 5, filter by...)..." class="flex-1 min-w-[200px] px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-full focus:outline-none focus:ring-2 focus:ring-[#2B47FC] font-medium text-slate-800">
+          <button id="btn-refine-sql" type="button" class="px-4 py-2 bg-[#2B47FC] hover:bg-blue-700 text-white rounded-full text-xs font-bold transition shadow-2xs flex items-center space-x-1.5">
+            <span id="btn-refine-text">✨ Refine SQL</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="query-error-banner" class="hidden p-4 bg-rose-50 border-2 border-rose-200 text-rose-900 rounded-3xl text-xs font-semibold flex items-center space-x-3 shadow-bento">
+        <span class="font-extrabold">Execution Error:</span>
+        <span id="query-error-text" class="font-mono"></span>
+      </div>
+
+      <div class="bg-white rounded-[32px] shadow-bento border-2 border-slate-900/10 overflow-hidden animate-slide-up">
+
+        <div class="px-6 py-4 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center space-x-3">
+            <div class="w-8 h-8 rounded-full bg-[#C7EED8] text-[#0D5A36] flex items-center justify-center font-bold text-sm">
+              ✓
+            </div>
+            <div>
+              <h3 class="text-base font-serif font-bold text-slate-900">2. Database Answer Table</h3>
+              <p class="text-[11px] text-slate-400 font-medium">Executed live on in-browser SQLite WASM</p>
+            </div>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span id="table-cap-badge" class="hidden px-2.5 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded-full text-[11px] font-bold"></span>
+            <button id="btn-toggle-chart" type="button" class="hidden px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#2B47FC] border border-blue-200 rounded-full text-xs font-bold transition">
+              📊 Show Chart
+            </button>
+            <button id="btn-export-csv" class="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-full text-xs font-bold transition flex items-center space-x-1.5 shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+              <span>Export CSV</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="auto-chart-container" class="hidden px-6 py-4 bg-[#FBF9F5] border-b border-slate-200"></div>
+
+        <div class="overflow-x-auto max-h-96">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead id="table-head" class="bg-[#FBF9F5] text-slate-800 font-serif font-bold text-xs uppercase tracking-wider border-b border-slate-200"></thead>
+            <tbody id="table-body" class="divide-y divide-slate-100 text-slate-800 font-medium font-sans"></tbody>
+          </table>
+        </div>
+
+        <div id="empty-state" class="hidden p-8 text-center text-slate-400 text-xs">
+          Query executed successfully, but returned 0 rows.
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <div id="modal-preview" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <h3 class="text-xl font-serif font-bold text-slate-900" id="modal-title">Database Records</h3>
+          <p class="text-xs text-slate-500 font-medium">Viewing seed rows in the active browser SQLite database</p>
+        </div>
+        <button id="modal-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="p-7 overflow-y-auto space-y-6 flex-1 bg-white"></div>
+    </div>
+  </div>
+
+  <div id="modal-add-db" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <h3 class="text-xl font-serif font-bold text-slate-900">Add Custom Database</h3>
+          <p class="text-xs text-slate-500 font-medium">Upload SQLite files, write DDL scripts, or import CSV datasets in browser</p>
+        </div>
+        <button id="modal-add-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex border-b border-slate-200 px-7 pt-3 space-x-3 bg-slate-50">
+        <button id="add-tab-btn-sqlite" class="px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition">
+          📁 SQLite File (.db)
+        </button>
+        <button id="add-tab-btn-sql" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          📄 SQL Script (DDL)
+        </button>
+        <button id="add-tab-btn-csv" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          📊 Upload CSV(s)
+        </button>
+      </div>
+
+      <div class="p-7 overflow-y-auto space-y-4 flex-1">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Database ID <span class="text-rose-500">*</span></label>
+            <input id="new-db-id" type="text" placeholder="e.g. inventory" class="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-medium">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Display Name</label>
+            <input id="new-db-name" type="text" placeholder="e.g. Warehouse Inventory" class="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-medium">
+          </div>
+        </div>
+
+        <div id="add-content-sqlite" class="space-y-3">
+          <label class="block text-xs font-bold text-slate-700">Select SQLite Database File (.db, .sqlite, .sqlite3)</label>
+          <input id="sqlite-file-input" type="file" accept=".db,.sqlite,.sqlite3" class="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer border-2 border-dashed border-slate-300 rounded-2xl p-4 bg-slate-50 transition">
+        </div>
+
+        <div id="add-content-sql" class="hidden space-y-3">
+          <label class="block text-xs font-bold text-slate-700">Paste SQL Schema (DDL) and Seed Data (DML):</label>
+          <textarea id="sql-script-input" rows="7" class="w-full p-3.5 text-xs font-mono bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-semibold">CREATE TABLE products (
+  id INTEGER PRIMARY KEY,
+  name TEXT,
+  category TEXT,
+  price REAL
+);
+
+INSERT INTO products VALUES (1, 'Ergonomic Chair', 'Furniture', 199.99);
+INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea>
+        </div>
+
+        <div id="add-content-csv" class="hidden space-y-3">
+          <label class="block text-xs font-bold text-slate-700">Upload CSV File(s) (Each file becomes a table)</label>
+          <input id="csv-files-input" type="file" accept=".csv" multiple class="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer border-2 border-dashed border-slate-300 rounded-2xl p-4 bg-slate-50 transition">
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700">Optional Column / Unit Glossary Notes <span class="text-slate-400 font-normal">(1 note per line)</span></label>
+          <textarea id="new-db-notes" rows="2" placeholder="e.g. orders.revenue: stored in USD thousands&#10;users.status: 1=active, 0=suspended" class="w-full p-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+        </div>
+
+        <div id="add-db-error" class="hidden p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-medium"></div>
+      </div>
+
+      <div class="px-7 py-4 bg-slate-50 border-t border-slate-200 flex justify-end space-x-2.5">
+        <button id="btn-cancel-add-db" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/50 rounded-full transition">
+          Cancel
+        </button>
+        <button id="btn-submit-add-db" class="px-6 py-2.5 text-xs font-extrabold text-white bg-black hover:bg-slate-900 rounded-full transition shadow-md">
+          <span>Create &amp; Add Database</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-customize-db" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <div class="flex items-center space-x-2.5">
+            <h3 class="text-xl font-serif font-bold text-slate-900">Customize Database: <span id="cust-modal-db-title" class="text-[#2B47FC]">University</span></h3>
+            <span id="cust-modal-status-badge" class="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-700 border border-slate-300">Built-in (Default)</span>
+          </div>
+          <p class="text-xs text-slate-500 font-medium mt-0.5">Add tables, alter schemas, insert records, edit glossary notes, or upload CSV tables</p>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button id="btn-cust-reset-top" class="hidden px-3 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 rounded-full text-xs font-bold transition flex items-center space-x-1 shadow-2xs">
+            <span>↺ Factory Reset</span>
+          </button>
+          <button id="modal-cust-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex border-b border-slate-200 px-7 pt-3 space-x-3 bg-slate-50">
+        <button id="cust-tab-btn-sql" class="px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition">
+          📄 Execute SQL / DDL
+        </button>
+        <button id="cust-tab-btn-csv" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          📊 Add CSV Table
+        </button>
+        <button id="cust-tab-btn-ddl" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          🔍 View DDL &amp; Glossary
+        </button>
+      </div>
+
+      <div class="p-7 overflow-y-auto space-y-4 flex-1 bg-white">
+        <div id="cust-alert-success" class="hidden p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs font-semibold flex items-center justify-between">
+          <span id="cust-alert-success-text">Database updated successfully.</span>
+          <button type="button" id="cust-alert-success-close" class="text-emerald-700 hover:text-emerald-900 font-bold ml-2">✕</button>
+        </div>
+        <div id="cust-alert-error" class="hidden p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-900 text-xs font-semibold flex items-center justify-between">
+          <span id="cust-alert-error-text">An error occurred.</span>
+          <button type="button" id="cust-alert-error-close" class="text-rose-700 hover:text-rose-900 font-bold ml-2">✕</button>
+        </div>
+
+        <div id="cust-content-sql" class="space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-bold text-slate-700">SQL DDL &amp; DML Script:</label>
+            <div class="flex items-center space-x-1.5 text-[11px]">
+              <span class="text-slate-400 font-medium">Quick Snippets:</span>
+              <button type="button" data-snippet="add_table" class="snippet-btn px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">+ Table</button>
+              <button type="button" data-snippet="add_col" class="snippet-btn px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">+ Column</button>
+              <button type="button" data-snippet="insert_row" class="snippet-btn px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">+ Insert</button>
+              <button type="button" data-snippet="update_row" class="snippet-btn px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">Update</button>
+            </div>
+          </div>
+          <textarea id="cust-sql-input" rows="8" class="w-full p-4 text-xs font-mono bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-bold"></textarea>
+          <p class="text-[11px] text-slate-400 font-medium">Changes apply immediately inside browser SQLite and WebLLM automatically sees the updated schema.</p>
+        </div>
+
+        <div id="cust-content-csv" class="hidden space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Select CSV file(s) to add into this database:</label>
+            <p class="text-[11px] text-slate-400 mb-3">Each uploaded CSV file creates a new table matching its filename (or replaces it if already present).</p>
+            <input id="cust-csv-input" type="file" accept=".csv" multiple class="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer border-2 border-dashed border-slate-300 rounded-2xl p-4 bg-slate-50 transition">
+          </div>
+        </div>
+
+        <div id="cust-content-ddl" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700">Database Schema (CREATE TABLE Statements):</span>
+            <button id="btn-copy-ddl" class="px-3 py-1 bg-white hover:bg-slate-50 border border-slate-300 rounded-full text-xs font-bold text-slate-700 transition flex items-center space-x-1 shadow-2xs">
+              <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+              <span id="copy-ddl-text">Copy DDL</span>
+            </button>
+          </div>
+          <div class="p-4 bg-slate-50/80 rounded-2xl border border-slate-200 max-h-72 overflow-y-auto">
+            <pre class="m-0 text-xs font-mono"><code id="cust-ddl-code" class="language-sql text-slate-900 font-bold">-- Loading DDL...</code></pre>
+          </div>
+          <div class="pt-2 space-y-2 border-t border-slate-200">
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-bold text-slate-700">Custom Column Glossary Notes (1 per line):</label>
+              <button id="btn-save-cust-notes" type="button" class="px-3.5 py-1 bg-[#2B47FC] hover:bg-blue-700 text-white rounded-full text-xs font-bold transition">
+                Save Notes
+              </button>
+            </div>
+            <textarea id="cust-notes-input" rows="3" placeholder="e.g. table.col: unit/NULL explanation injected into WebLLM prompt" class="w-full p-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-7 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <div>
+          <button id="btn-cust-reset-bottom" class="hidden px-4 py-2 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-full transition shadow-2xs">
+            ↺ Reset to Factory Default
+          </button>
+        </div>
+        <div class="flex items-center space-x-2.5">
+          <button id="btn-cancel-cust-db" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/50 rounded-full transition">
+            Close
+          </button>
+          <button id="btn-submit-cust-sql" class="px-6 py-2.5 text-xs font-extrabold text-white bg-black hover:bg-slate-900 rounded-full transition shadow-md flex items-center space-x-2">
+            <span id="btn-submit-cust-text">Apply SQL Changes</span>
+          </button>
+          <button id="btn-submit-cust-csv" class="hidden px-6 py-2.5 text-xs font-extrabold text-white bg-black hover:bg-slate-900 rounded-full transition shadow-md flex items-center space-x-2">
+            <span id="btn-submit-csv-text">Import CSV Tables</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div id="modal-sql-console" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <h3 class="text-xl font-serif font-bold text-slate-900">Custom SQL Console</h3>
+          <p class="text-xs text-slate-500 font-medium">Execute raw SQL commands directly on the active browser SQLite database</p>
+        </div>
+        <button id="modal-sql-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-6 space-y-4 overflow-y-auto flex-1">
+        <textarea id="custom-sql-input" rows="4" class="w-full p-4 bg-slate-50 border border-slate-200 text-slate-900 font-mono text-xs rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-bold">SELECT instructors.name, instructors.salary, departments.dept_name FROM instructors JOIN departments ON instructors.dept_id = departments.id ORDER BY instructors.salary DESC LIMIT 5;</textarea>
+        <div class="flex justify-end">
+          <button id="btn-run-custom" class="px-6 py-2.5 bg-black hover:bg-slate-900 text-white rounded-full text-xs font-bold transition flex items-center space-x-2">
+            <span>Execute SQL</span>
+            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+          </button>
+        </div>
+        <div id="custom-results-container" class="hidden rounded-2xl border border-slate-200 overflow-hidden">
+          <div class="px-4 py-2 bg-slate-100 border-b border-slate-200 text-xs font-mono font-bold text-slate-700" id="custom-meta">0 rows</div>
+          <div class="overflow-x-auto max-h-60">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead id="custom-table-head" class="bg-slate-50 font-bold border-b border-slate-200"></thead>
+              <tbody id="custom-table-body" class="divide-y divide-slate-100 font-mono"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

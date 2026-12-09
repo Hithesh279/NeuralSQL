@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: neuralsql-text-to-sql
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-deploy.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: PUBLIC_MODE
+        value: "1"
+      - key: BRAIN1_ONLY
+        value: "1"
+      - key: SKIP_TORCH
+        value: "1"
+      - key: HOST
+        value: 0.0.0.0
+      - key: SQLITE_QUERY_TIMEOUT_SEC
+        value: "3.0"
+      - key: RATE_LIMIT_PER_MIN
+        value: "30"

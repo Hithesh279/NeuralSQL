@@ -1,0 +1,53 @@
+{
+  "hr": [
+    "employees.salary: current annual base salary in USD (use over salaries.amount unless salary history/payments/effective_date is requested).",
+    "employees.is_active: 1 = active employee, 0 = inactive.",
+    "departments.budget: annual department budget in USD.",
+    "salaries.amount: historical salary payment record linked to employees.id and effective_date."
+  ],
+  "ecommerce": [
+    "orders.total_amount: order total in USD; status in ('Delivered', 'Shipped', 'Processing').",
+    "order_items: line-item grain (unit_price * quantity); sum quantity * unit_price for item-level revenue.",
+    "products.stock_qty: current inventory units on hand.",
+    "reviews: optional product reviews; use LEFT JOIN or NULL-safe NOT IN when finding unreviewed products."
+  ],
+  "university": [
+    "students.tot_credits: total earned academic credits per student.",
+    "enrollments: bridge table linking students and courses (use COUNT(enrollments.id) with LEFT JOIN so zero-enrollment entities count as 0)."
+  ],
+  "banking": [
+    "branches.assets: branch total assets in full USD (e.g. 50000000).",
+    "accounts.balance: balance in USD; customers can hold multiple accounts.",
+    "transactions.amount: transaction amount in USD (txn_type in 'Deposit', 'Withdrawal', 'Transfer').",
+    "loans.loan_amount: principal loan amount in USD."
+  ],
+  "healthcare": [
+    "patients.admission_date: ISO date YYYY-MM-DD.",
+    "appointments.appt_date: ISO date YYYY-MM-DD; status in ('Completed', 'Scheduled').",
+    "prescriptions: medications prescribed by doctors to patients."
+  ],
+  "airlines": [
+    "flights.origin_airport_id & dest_airport_id: dual FKs to airports.id (use distinct table aliases e.g. orig and dest).",
+    "flights.distance_miles: route distance in miles.",
+    "flights.is_cancelled: 1 = cancelled flight, 0 = active non-cancelled flight.",
+    "bookings.total_paid: amount paid in USD; baggage_kg in kilograms."
+  ],
+  "cinema": [
+    "movies.box_office: stored in USD MILLIONS (e.g. 836.8 = $836.8M); compare directly in millions (e.g. > 500, NEVER multiply by 1e6).",
+    "movies.duration_mins: runtime in minutes; oscar_won: 1 = won Oscar, 0 = did not win.",
+    "castings.fee: actor fee stored in FULL USD (e.g. 20000000.0).",
+    "screenings.tickets_sold: per-screening ticket count (sum SUM(tickets_sold) for total tickets sold, NOT COUNT(*))."
+  ],
+  "motorsport": [
+    "teams.budget_cap: stored in USD MILLIONS (e.g. 135.0 = $135M).",
+    "drivers.salary: stored in FULL USD (e.g. 55000000.0 = $55M).",
+    "circuits.lap_length_km: track lap length in kilometers.",
+    "race_results.dnf_reason: NULL = finished cleanly, IS NOT NULL = Did Not Finish (fastest_lap_sec may be NULL on DNF)."
+  ],
+  "enterprise_saas": [
+    "users.manager_id: self-FK to users.id; NULL means top-level user with no manager.",
+    "users.is_active: 1 = active user, 0 = inactive.",
+    "plans.monthly_price: monthly plan price in USD; sla_hours in hours.",
+    "support_tickets.resolution_hours: hours to close (NULL when is_resolved = 0 open ticket)."
+  ]
+}

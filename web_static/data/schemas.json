@@ -1,0 +1,1882 @@
+{
+  "version": "1.0.0",
+  "databases": {
+    "hr": {
+      "db_id": "hr",
+      "display_name": "HR System",
+      "tables": {
+        "departments": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "dept_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "budget",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "employees": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "dept_id",
+              "INT"
+            ],
+            [
+              "salary",
+              "DECIMAL"
+            ],
+            [
+              "hire_date",
+              "DATE"
+            ],
+            [
+              "age",
+              "INT"
+            ],
+            [
+              "is_active",
+              "BOOLEAN"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "jobs": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "title",
+              "VARCHAR(100)"
+            ],
+            [
+              "min_salary",
+              "DECIMAL"
+            ],
+            [
+              "max_salary",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "salaries": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "emp_id",
+              "INT"
+            ],
+            [
+              "amount",
+              "DECIMAL"
+            ],
+            [
+              "effective_date",
+              "DATE"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "employees": [
+          [
+            "departments",
+            "dept_id",
+            "id"
+          ]
+        ],
+        "salaries": [
+          [
+            "employees",
+            "emp_id",
+            "id"
+          ]
+        ],
+        "departments": [
+          [
+            "employees",
+            "id",
+            "dept_id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"departments\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"dept_name\" TEXT,\n  \"budget\" REAL,\n  FOREIGN KEY (\"id\") REFERENCES \"employees\"(\"dept_id\")\n);\n\nCREATE TABLE \"employees\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"dept_id\" INTEGER,\n  \"salary\" REAL,\n  \"hire_date\" TEXT,\n  \"age\" INTEGER,\n  \"is_active\" INTEGER,\n  FOREIGN KEY (\"dept_id\") REFERENCES \"departments\"(\"id\")\n);\n\nCREATE TABLE \"jobs\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"title\" TEXT,\n  \"min_salary\" REAL,\n  \"max_salary\" REAL\n);\n\nCREATE TABLE \"salaries\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"emp_id\" INTEGER,\n  \"amount\" REAL,\n  \"effective_date\" TEXT,\n  FOREIGN KEY (\"emp_id\") REFERENCES \"employees\"(\"id\")\n);",
+      "glossary": [
+        "employees.salary: current annual base salary in USD (use over salaries.amount unless salary history/payments/effective_date is requested).",
+        "employees.is_active: 1 = active employee, 0 = inactive.",
+        "departments.budget: annual department budget in USD.",
+        "salaries.amount: historical salary payment record linked to employees.id and effective_date."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"departments\" VALUES (1, 'Engineering', 1500000);",
+        "INSERT INTO \"departments\" VALUES (2, 'Marketing', 600000);",
+        "INSERT INTO \"departments\" VALUES (3, 'Finance', 900000);",
+        "INSERT INTO \"departments\" VALUES (4, 'Sales', 800000);",
+        "INSERT INTO \"departments\" VALUES (5, 'Human Resources', 400000);",
+        "INSERT INTO \"employees\" VALUES (1, 'Alice Johnson', 1, 95000, '2021-03-15', 32, 1);",
+        "INSERT INTO \"employees\" VALUES (2, 'Bob Smith', 2, 62000, '2020-07-01', 28, 1);",
+        "INSERT INTO \"employees\" VALUES (3, 'Charlie Brown', 1, 115000, '2018-11-20', 41, 1);",
+        "INSERT INTO \"employees\" VALUES (4, 'Diana Prince', 3, 105000, '2019-05-12', 36, 1);",
+        "INSERT INTO \"employees\" VALUES (5, 'Evan Wright', 4, 48000, '2023-01-10', 24, 1);",
+        "INSERT INTO \"employees\" VALUES (6, 'Fiona Gallagher', 2, 74000, '2019-08-25', 30, 1);",
+        "INSERT INTO \"employees\" VALUES (7, 'George Clark', 5, 58000, '2022-04-18', 29, 1);",
+        "INSERT INTO \"employees\" VALUES (8, 'Hannah Abbott', 1, 88000, '2021-09-05', 27, 1);",
+        "INSERT INTO \"employees\" VALUES (9, 'Ian Malcolm', 3, 125000, '2017-02-14', 45, 1);",
+        "INSERT INTO \"employees\" VALUES (10, 'Julia Roberts', 4, 78000, '2020-10-30', 35, 1);",
+        "INSERT INTO \"jobs\" VALUES (1, 'Software Engineer', 80000, 140000);",
+        "INSERT INTO \"jobs\" VALUES (2, 'Marketing Manager', 60000, 100000);",
+        "INSERT INTO \"jobs\" VALUES (3, 'Financial Analyst', 70000, 120000);",
+        "INSERT INTO \"jobs\" VALUES (4, 'Sales Representative', 45000, 85000);",
+        "INSERT INTO \"jobs\" VALUES (5, 'HR Specialist', 50000, 80000);",
+        "INSERT INTO \"salaries\" VALUES (1, 1, 95000, '2023-01-01');",
+        "INSERT INTO \"salaries\" VALUES (2, 2, 62000, '2023-01-01');",
+        "INSERT INTO \"salaries\" VALUES (3, 3, 115000, '2023-01-01');",
+        "INSERT INTO \"salaries\" VALUES (4, 4, 105000, '2023-01-01');",
+        "INSERT INTO \"salaries\" VALUES (5, 5, 48000, '2023-01-01');"
+      ],
+      "starter_questions": [
+        {
+          "question": "Find employees whose salary is greater than the average salary",
+          "sql": "SELECT name, salary FROM employees WHERE salary > (SELECT AVG(salary) FROM employees) ORDER BY salary DESC"
+        },
+        {
+          "question": "Show each department name and average employee salary",
+          "sql": "SELECT d.dept_name, ROUND(AVG(e.salary), 2) AS avg_salary FROM departments d INNER JOIN employees e ON d.id = e.dept_id GROUP BY d.dept_name ORDER BY avg_salary DESC"
+        },
+        {
+          "question": "Find the top 3 highest paid active employees",
+          "sql": "SELECT name, salary, age FROM employees WHERE is_active = 1 ORDER BY salary DESC LIMIT 3"
+        }
+      ]
+    },
+    "ecommerce": {
+      "db_id": "ecommerce",
+      "display_name": "E-Commerce",
+      "tables": {
+        "customers": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "email",
+              "VARCHAR(100)"
+            ],
+            [
+              "country",
+              "VARCHAR(50)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "products": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "product_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "price",
+              "DECIMAL"
+            ],
+            [
+              "stock_qty",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "orders": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "customer_id",
+              "INT"
+            ],
+            [
+              "order_date",
+              "DATE"
+            ],
+            [
+              "total_amount",
+              "DECIMAL"
+            ],
+            [
+              "status",
+              "VARCHAR(50)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "order_items": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "order_id",
+              "INT"
+            ],
+            [
+              "product_id",
+              "INT"
+            ],
+            [
+              "quantity",
+              "INT"
+            ],
+            [
+              "unit_price",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "reviews": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "product_id",
+              "INT"
+            ],
+            [
+              "customer_id",
+              "INT"
+            ],
+            [
+              "rating",
+              "INT"
+            ],
+            [
+              "comment",
+              "TEXT"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "orders": [
+          [
+            "customers",
+            "customer_id",
+            "id"
+          ]
+        ],
+        "order_items": [
+          [
+            "orders",
+            "order_id",
+            "id"
+          ],
+          [
+            "products",
+            "product_id",
+            "id"
+          ]
+        ],
+        "reviews": [
+          [
+            "products",
+            "product_id",
+            "id"
+          ],
+          [
+            "customers",
+            "customer_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"customers\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"email\" TEXT,\n  \"country\" TEXT\n);\n\nCREATE TABLE \"products\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"product_name\" TEXT,\n  \"price\" REAL,\n  \"stock_qty\" INTEGER\n);\n\nCREATE TABLE \"orders\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"customer_id\" INTEGER,\n  \"order_date\" TEXT,\n  \"total_amount\" REAL,\n  \"status\" TEXT,\n  FOREIGN KEY (\"customer_id\") REFERENCES \"customers\"(\"id\")\n);\n\nCREATE TABLE \"order_items\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"order_id\" INTEGER,\n  \"product_id\" INTEGER,\n  \"quantity\" INTEGER,\n  \"unit_price\" REAL,\n  FOREIGN KEY (\"order_id\") REFERENCES \"orders\"(\"id\"),\n  FOREIGN KEY (\"product_id\") REFERENCES \"products\"(\"id\")\n);\n\nCREATE TABLE \"reviews\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"product_id\" INTEGER,\n  \"customer_id\" INTEGER,\n  \"rating\" INTEGER,\n  \"comment\" TEXT,\n  FOREIGN KEY (\"product_id\") REFERENCES \"products\"(\"id\"),\n  FOREIGN KEY (\"customer_id\") REFERENCES \"customers\"(\"id\")\n);",
+      "glossary": [
+        "orders.total_amount: order total in USD; status in ('Delivered', 'Shipped', 'Processing').",
+        "order_items: line-item grain (unit_price * quantity); sum quantity * unit_price for item-level revenue.",
+        "products.stock_qty: current inventory units on hand.",
+        "reviews: optional product reviews; use LEFT JOIN or NULL-safe NOT IN when finding unreviewed products."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"customers\" VALUES (1, 'Alice Smith', 'alice@example.com', 'USA');",
+        "INSERT INTO \"customers\" VALUES (2, 'Bob Jones', 'bob@example.co.uk', 'UK');",
+        "INSERT INTO \"customers\" VALUES (3, 'Carlos Ray', 'carlos@example.ca', 'Canada');",
+        "INSERT INTO \"customers\" VALUES (4, 'Daniel Kim', 'daniel@example.com', 'USA');",
+        "INSERT INTO \"customers\" VALUES (5, 'Emma Watson', 'emma@example.de', 'Germany');",
+        "INSERT INTO \"products\" VALUES (1, 'MacBook Pro 16', 2499.0, 25);",
+        "INSERT INTO \"products\" VALUES (2, 'Wireless Mouse', 29.99, 150);",
+        "INSERT INTO \"products\" VALUES (3, 'Mechanical Keyboard', 89.99, 80);",
+        "INSERT INTO \"products\" VALUES (4, '4K Monitor 27-inch', 349.5, 40);",
+        "INSERT INTO \"products\" VALUES (5, 'USB-C Multiport Hub', 45.0, 200);",
+        "INSERT INTO \"products\" VALUES (6, 'Noise-Cancelling Headphones', 199.99, 60);",
+        "INSERT INTO \"orders\" VALUES (1, 1, '2023-10-01', 2528.99, 'Delivered');",
+        "INSERT INTO \"orders\" VALUES (2, 2, '2023-10-05', 89.99, 'Shipped');",
+        "INSERT INTO \"orders\" VALUES (3, 3, '2023-10-12', 394.5, 'Processing');",
+        "INSERT INTO \"orders\" VALUES (4, 4, '2023-10-15', 199.99, 'Delivered');",
+        "INSERT INTO \"orders\" VALUES (5, 1, '2023-10-20', 349.5, 'Delivered');",
+        "INSERT INTO \"order_items\" VALUES (1, 1, 1, 1, 2499.0);",
+        "INSERT INTO \"order_items\" VALUES (2, 1, 2, 1, 29.99);",
+        "INSERT INTO \"order_items\" VALUES (3, 2, 3, 1, 89.99);",
+        "INSERT INTO \"order_items\" VALUES (4, 3, 4, 1, 349.5);",
+        "INSERT INTO \"order_items\" VALUES (5, 3, 5, 1, 45.0);",
+        "INSERT INTO \"order_items\" VALUES (6, 4, 6, 1, 199.99);",
+        "INSERT INTO \"order_items\" VALUES (7, 5, 4, 1, 349.5);",
+        "INSERT INTO \"reviews\" VALUES (1, 1, 1, 5, 'Unbelievable performance and battery life!');",
+        "INSERT INTO \"reviews\" VALUES (2, 2, 1, 4, 'Great mouse, very comfortable.');",
+        "INSERT INTO \"reviews\" VALUES (3, 3, 2, 5, 'Best mechanical keyboard I have used.');",
+        "INSERT INTO \"reviews\" VALUES (4, 4, 3, 4, 'Crisp display, good color accuracy.');",
+        "INSERT INTO \"reviews\" VALUES (5, 6, 4, 5, 'Amazing sound quality and noise cancellation.');"
+      ],
+      "starter_questions": [
+        {
+          "question": "Find products with price higher than the average product price",
+          "sql": "SELECT product_name, price, stock_qty FROM products WHERE price > (SELECT AVG(price) FROM products) ORDER BY price DESC"
+        },
+        {
+          "question": "Show total revenue per product ordered from highest to lowest",
+          "sql": "SELECT p.product_name, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS total_revenue FROM products p INNER JOIN order_items oi ON p.id = oi.product_id GROUP BY p.product_name ORDER BY total_revenue DESC"
+        },
+        {
+          "question": "Find customers who have placed more than 1 order",
+          "sql": "SELECT c.name, c.country, COUNT(o.id) AS order_count FROM customers c INNER JOIN orders o ON c.id = o.customer_id GROUP BY c.id, c.name, c.country HAVING COUNT(o.id) > 1"
+        }
+      ]
+    },
+    "university": {
+      "db_id": "university",
+      "display_name": "University",
+      "tables": {
+        "departments": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "dept_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "building",
+              "VARCHAR(100)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "instructors": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "dept_id",
+              "INT"
+            ],
+            [
+              "salary",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "courses": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "title",
+              "VARCHAR(100)"
+            ],
+            [
+              "dept_id",
+              "INT"
+            ],
+            [
+              "credits",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "students": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "dept_id",
+              "INT"
+            ],
+            [
+              "tot_credits",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "enrollments": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "student_id",
+              "INT"
+            ],
+            [
+              "course_id",
+              "INT"
+            ],
+            [
+              "grade",
+              "VARCHAR(10)"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "instructors": [
+          [
+            "departments",
+            "dept_id",
+            "id"
+          ]
+        ],
+        "courses": [
+          [
+            "departments",
+            "dept_id",
+            "id"
+          ]
+        ],
+        "students": [
+          [
+            "departments",
+            "dept_id",
+            "id"
+          ]
+        ],
+        "enrollments": [
+          [
+            "students",
+            "student_id",
+            "id"
+          ],
+          [
+            "courses",
+            "course_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"departments\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"dept_name\" TEXT,\n  \"building\" TEXT\n);\n\nCREATE TABLE \"instructors\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"dept_id\" INTEGER,\n  \"salary\" REAL,\n  FOREIGN KEY (\"dept_id\") REFERENCES \"departments\"(\"id\")\n);\n\nCREATE TABLE \"courses\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"title\" TEXT,\n  \"dept_id\" INTEGER,\n  \"credits\" INTEGER,\n  FOREIGN KEY (\"dept_id\") REFERENCES \"departments\"(\"id\")\n);\n\nCREATE TABLE \"students\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"dept_id\" INTEGER,\n  \"tot_credits\" INTEGER,\n  FOREIGN KEY (\"dept_id\") REFERENCES \"departments\"(\"id\")\n);\n\nCREATE TABLE \"enrollments\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"student_id\" INTEGER,\n  \"course_id\" INTEGER,\n  \"grade\" TEXT,\n  FOREIGN KEY (\"student_id\") REFERENCES \"students\"(\"id\"),\n  FOREIGN KEY (\"course_id\") REFERENCES \"courses\"(\"id\")\n);",
+      "glossary": [
+        "students.tot_credits: total earned academic credits per student.",
+        "enrollments: bridge table linking students and courses (use COUNT(enrollments.id) with LEFT JOIN so zero-enrollment entities count as 0)."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"departments\" VALUES (1, 'Computer Science', 'Turing Hall');",
+        "INSERT INTO \"departments\" VALUES (2, 'Mathematics', 'Euclid Building');",
+        "INSERT INTO \"departments\" VALUES (3, 'Physics', 'Newton Complex');",
+        "INSERT INTO \"departments\" VALUES (4, 'Literature', 'Shakespeare Tower');",
+        "INSERT INTO \"instructors\" VALUES (1, 'Dr. Alan Turing', 1, 110000);",
+        "INSERT INTO \"instructors\" VALUES (2, 'Dr. Ada Lovelace', 1, 125000);",
+        "INSERT INTO \"instructors\" VALUES (3, 'Dr. Claude Shannon', 1, 108000);",
+        "INSERT INTO \"instructors\" VALUES (4, 'Dr. Carl Gauss', 2, 105000);",
+        "INSERT INTO \"instructors\" VALUES (5, 'Dr. Leonhard Euler', 2, 112000);",
+        "INSERT INTO \"instructors\" VALUES (6, 'Dr. Emmy Noether', 2, 102000);",
+        "INSERT INTO \"instructors\" VALUES (7, 'Dr. Richard Feynman', 3, 115000);",
+        "INSERT INTO \"instructors\" VALUES (8, 'Dr. Marie Curie', 3, 130000);",
+        "INSERT INTO \"instructors\" VALUES (9, 'Dr. Albert Einstein', 3, 128000);",
+        "INSERT INTO \"instructors\" VALUES (10, 'Dr. Virginia Woolf', 4, 90000);",
+        "INSERT INTO \"instructors\" VALUES (11, 'Dr. William Shakespeare', 4, 95000);",
+        "INSERT INTO \"instructors\" VALUES (12, 'Dr. Jane Austen', 4, 88000);",
+        "INSERT INTO \"courses\" VALUES (101, 'Intro to Computer Science', 1, 4);",
+        "INSERT INTO \"courses\" VALUES (102, 'Data Structures and Algorithms', 1, 4);",
+        "INSERT INTO \"courses\" VALUES (201, 'Linear Algebra', 2, 3);",
+        "INSERT INTO \"courses\" VALUES (301, 'Quantum Mechanics', 3, 4);",
+        "INSERT INTO \"courses\" VALUES (401, 'Modernist Literature', 4, 3);",
+        "INSERT INTO \"students\" VALUES (1, 'Alexander Pope', 1, 115);",
+        "INSERT INTO \"students\" VALUES (2, 'Beatrice Wood', 1, 92);",
+        "INSERT INTO \"students\" VALUES (3, 'Christopher Robin', 2, 60);",
+        "INSERT INTO \"students\" VALUES (4, 'Dana Scully', 3, 124);",
+        "INSERT INTO \"students\" VALUES (5, 'Eric Foreman', 4, 78);",
+        "INSERT INTO \"enrollments\" VALUES (1, 1, 101, 'A');",
+        "INSERT INTO \"enrollments\" VALUES (2, 1, 102, 'A');",
+        "INSERT INTO \"enrollments\" VALUES (3, 2, 101, 'B+');",
+        "INSERT INTO \"enrollments\" VALUES (4, 3, 201, 'A-');",
+        "INSERT INTO \"enrollments\" VALUES (5, 4, 301, 'A');",
+        "INSERT INTO \"enrollments\" VALUES (6, 5, 401, 'B');"
+      ],
+      "starter_questions": [
+        {
+          "question": "Top two highest-paid instructors in each department",
+          "sql": "WITH ranked AS (SELECT instructors.name, instructors.salary, departments.dept_name, DENSE_RANK() OVER (PARTITION BY instructors.dept_id ORDER BY instructors.salary DESC) AS rank FROM instructors INNER JOIN departments ON instructors.dept_id = departments.id) SELECT name, salary, dept_name, rank FROM ranked WHERE rank <= 2"
+        },
+        {
+          "question": "Total enrollments in each department",
+          "sql": "SELECT d.dept_name, COUNT(e.id) AS total_enrollments FROM departments d LEFT JOIN courses c ON d.id = c.dept_id LEFT JOIN enrollments e ON c.id = e.course_id GROUP BY d.dept_name ORDER BY total_enrollments DESC"
+        },
+        {
+          "question": "Find students enrolled in more than one course",
+          "sql": "SELECT s.name, s.tot_credits, COUNT(e.id) AS course_count FROM students s INNER JOIN enrollments e ON s.id = e.student_id GROUP BY s.id, s.name, s.tot_credits HAVING COUNT(e.id) > 1"
+        }
+      ]
+    },
+    "banking": {
+      "db_id": "banking",
+      "display_name": "Banking & Finance",
+      "tables": {
+        "customers": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "credit_score",
+              "INT"
+            ],
+            [
+              "city",
+              "VARCHAR(100)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "branches": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "branch_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "city",
+              "VARCHAR(100)"
+            ],
+            [
+              "assets",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "accounts": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "customer_id",
+              "INT"
+            ],
+            [
+              "branch_id",
+              "INT"
+            ],
+            [
+              "balance",
+              "DECIMAL"
+            ],
+            [
+              "account_type",
+              "VARCHAR(50)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "transactions": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "account_id",
+              "INT"
+            ],
+            [
+              "amount",
+              "DECIMAL"
+            ],
+            [
+              "txn_date",
+              "DATE"
+            ],
+            [
+              "txn_type",
+              "VARCHAR(50)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "loans": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "customer_id",
+              "INT"
+            ],
+            [
+              "branch_id",
+              "INT"
+            ],
+            [
+              "loan_amount",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "accounts": [
+          [
+            "customers",
+            "customer_id",
+            "id"
+          ],
+          [
+            "branches",
+            "branch_id",
+            "id"
+          ]
+        ],
+        "transactions": [
+          [
+            "accounts",
+            "account_id",
+            "id"
+          ]
+        ],
+        "loans": [
+          [
+            "customers",
+            "customer_id",
+            "id"
+          ],
+          [
+            "branches",
+            "branch_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"customers\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"credit_score\" INTEGER,\n  \"city\" TEXT\n);\n\nCREATE TABLE \"branches\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"branch_name\" TEXT,\n  \"city\" TEXT,\n  \"assets\" REAL\n);\n\nCREATE TABLE \"accounts\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"customer_id\" INTEGER,\n  \"branch_id\" INTEGER,\n  \"balance\" REAL,\n  \"account_type\" TEXT,\n  FOREIGN KEY (\"customer_id\") REFERENCES \"customers\"(\"id\"),\n  FOREIGN KEY (\"branch_id\") REFERENCES \"branches\"(\"id\")\n);\n\nCREATE TABLE \"transactions\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"account_id\" INTEGER,\n  \"amount\" REAL,\n  \"txn_date\" TEXT,\n  \"txn_type\" TEXT,\n  FOREIGN KEY (\"account_id\") REFERENCES \"accounts\"(\"id\")\n);\n\nCREATE TABLE \"loans\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"customer_id\" INTEGER,\n  \"branch_id\" INTEGER,\n  \"loan_amount\" REAL,\n  FOREIGN KEY (\"customer_id\") REFERENCES \"customers\"(\"id\"),\n  FOREIGN KEY (\"branch_id\") REFERENCES \"branches\"(\"id\")\n);",
+      "glossary": [
+        "branches.assets: branch total assets in full USD (e.g. 50000000).",
+        "accounts.balance: balance in USD; customers can hold multiple accounts.",
+        "transactions.amount: transaction amount in USD (txn_type in 'Deposit', 'Withdrawal', 'Transfer').",
+        "loans.loan_amount: principal loan amount in USD."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"customers\" VALUES (1, 'Johnathan Doe', 760, 'Chicago');",
+        "INSERT INTO \"customers\" VALUES (2, 'Sarah Connor', 810, 'New York');",
+        "INSERT INTO \"customers\" VALUES (3, 'Bruce Wayne', 850, 'Gotham');",
+        "INSERT INTO \"customers\" VALUES (4, 'Peter Parker', 680, 'Queens');",
+        "INSERT INTO \"customers\" VALUES (5, 'Clark Kent', 790, 'Metropolis');",
+        "INSERT INTO \"branches\" VALUES (1, 'Downtown Chicago Branch', 'Chicago', 50000000);",
+        "INSERT INTO \"branches\" VALUES (2, 'Midtown Manhattan Branch', 'New York', 120000000);",
+        "INSERT INTO \"branches\" VALUES (3, 'Gotham Central Branch', 'Gotham', 95000000);",
+        "INSERT INTO \"accounts\" VALUES (101, 1, 1, 14500.5, 'Checking');",
+        "INSERT INTO \"accounts\" VALUES (102, 1, 1, 62000.0, 'Savings');",
+        "INSERT INTO \"accounts\" VALUES (103, 2, 2, 28500.0, 'Checking');",
+        "INSERT INTO \"accounts\" VALUES (104, 3, 3, 1500000.0, 'Investment');",
+        "INSERT INTO \"accounts\" VALUES (105, 4, 2, 3200.75, 'Checking');",
+        "INSERT INTO \"accounts\" VALUES (106, 5, 1, 18900.0, 'Savings');",
+        "INSERT INTO \"transactions\" VALUES (1, 101, 500.0, '2023-10-01', 'Deposit');",
+        "INSERT INTO \"transactions\" VALUES (2, 101, 120.5, '2023-10-03', 'Withdrawal');",
+        "INSERT INTO \"transactions\" VALUES (3, 103, 2500.0, '2023-10-05', 'Deposit');",
+        "INSERT INTO \"transactions\" VALUES (4, 104, 50000.0, '2023-10-10', 'Transfer');",
+        "INSERT INTO \"transactions\" VALUES (5, 105, 75.0, '2023-10-12', 'Withdrawal');",
+        "INSERT INTO \"loans\" VALUES (1, 1, 1, 25000.0);",
+        "INSERT INTO \"loans\" VALUES (2, 4, 2, 15000.0);",
+        "INSERT INTO \"loans\" VALUES (3, 5, 1, 35000.0);"
+      ],
+      "starter_questions": [
+        {
+          "question": "Show total balance by customer sorted highest first",
+          "sql": "SELECT c.name, c.credit_score, ROUND(SUM(a.balance), 2) AS total_balance FROM customers c INNER JOIN accounts a ON c.id = a.customer_id GROUP BY c.id, c.name, c.credit_score ORDER BY total_balance DESC"
+        },
+        {
+          "question": "Find total transaction amount by transaction type",
+          "sql": "SELECT txn_type, COUNT(*) AS txn_count, ROUND(SUM(amount), 2) AS total_amount FROM transactions GROUP BY txn_type ORDER BY total_amount DESC"
+        },
+        {
+          "question": "Find customers with credit score above 750",
+          "sql": "SELECT name, credit_score, city FROM customers WHERE credit_score > 750 ORDER BY credit_score DESC"
+        }
+      ]
+    },
+    "healthcare": {
+      "db_id": "healthcare",
+      "display_name": "Healthcare",
+      "tables": {
+        "departments": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "dept_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "floor",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "doctors": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "dept_id",
+              "INT"
+            ],
+            [
+              "specialty",
+              "VARCHAR(100)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "patients": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "age",
+              "INT"
+            ],
+            [
+              "gender",
+              "VARCHAR(10)"
+            ],
+            [
+              "admission_date",
+              "DATE"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "appointments": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "patient_id",
+              "INT"
+            ],
+            [
+              "doctor_id",
+              "INT"
+            ],
+            [
+              "appt_date",
+              "DATE"
+            ],
+            [
+              "status",
+              "VARCHAR(50)"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "prescriptions": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "patient_id",
+              "INT"
+            ],
+            [
+              "doctor_id",
+              "INT"
+            ],
+            [
+              "medication",
+              "VARCHAR(100)"
+            ],
+            [
+              "dosage",
+              "VARCHAR(50)"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "doctors": [
+          [
+            "departments",
+            "dept_id",
+            "id"
+          ]
+        ],
+        "appointments": [
+          [
+            "patients",
+            "patient_id",
+            "id"
+          ],
+          [
+            "doctors",
+            "doctor_id",
+            "id"
+          ]
+        ],
+        "prescriptions": [
+          [
+            "patients",
+            "patient_id",
+            "id"
+          ],
+          [
+            "doctors",
+            "doctor_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"departments\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"dept_name\" TEXT,\n  \"floor\" INTEGER\n);\n\nCREATE TABLE \"doctors\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"dept_id\" INTEGER,\n  \"specialty\" TEXT,\n  FOREIGN KEY (\"dept_id\") REFERENCES \"departments\"(\"id\")\n);\n\nCREATE TABLE \"patients\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"age\" INTEGER,\n  \"gender\" TEXT,\n  \"admission_date\" TEXT\n);\n\nCREATE TABLE \"appointments\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"patient_id\" INTEGER,\n  \"doctor_id\" INTEGER,\n  \"appt_date\" TEXT,\n  \"status\" TEXT,\n  FOREIGN KEY (\"patient_id\") REFERENCES \"patients\"(\"id\"),\n  FOREIGN KEY (\"doctor_id\") REFERENCES \"doctors\"(\"id\")\n);\n\nCREATE TABLE \"prescriptions\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"patient_id\" INTEGER,\n  \"doctor_id\" INTEGER,\n  \"medication\" TEXT,\n  \"dosage\" TEXT,\n  FOREIGN KEY (\"patient_id\") REFERENCES \"patients\"(\"id\"),\n  FOREIGN KEY (\"doctor_id\") REFERENCES \"doctors\"(\"id\")\n);",
+      "glossary": [
+        "patients.admission_date: ISO date YYYY-MM-DD.",
+        "appointments.appt_date: ISO date YYYY-MM-DD; status in ('Completed', 'Scheduled').",
+        "prescriptions: medications prescribed by doctors to patients."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"departments\" VALUES (1, 'Cardiology', 3);",
+        "INSERT INTO \"departments\" VALUES (2, 'Neurology', 4);",
+        "INSERT INTO \"departments\" VALUES (3, 'Pediatrics', 2);",
+        "INSERT INTO \"departments\" VALUES (4, 'Orthopedics', 1);",
+        "INSERT INTO \"doctors\" VALUES (1, 'Dr. Gregory House', 2, 'Diagnostics / Neurology');",
+        "INSERT INTO \"doctors\" VALUES (2, 'Dr. Meredith Grey', 1, 'General & Cardiac Surgery');",
+        "INSERT INTO \"doctors\" VALUES (3, 'Dr. Stephen Strange', 2, 'Neuro-surgery');",
+        "INSERT INTO \"doctors\" VALUES (4, 'Dr. Leonard McCoy', 3, 'Pediatrics');",
+        "INSERT INTO \"patients\" VALUES (1, 'Eleanor Vance', 34, 'Female', '2023-10-01');",
+        "INSERT INTO \"patients\" VALUES (2, 'Arthur Dent', 42, 'Male', '2023-10-03');",
+        "INSERT INTO \"patients\" VALUES (3, 'Ford Prefect', 29, 'Male', '2023-10-07');",
+        "INSERT INTO \"patients\" VALUES (4, 'Trillian Astra', 28, 'Female', '2023-10-10');",
+        "INSERT INTO \"patients\" VALUES (5, 'Marvin Android', 65, 'Male', '2023-10-12');",
+        "INSERT INTO \"appointments\" VALUES (101, 1, 1, '2023-10-05', 'Completed');",
+        "INSERT INTO \"appointments\" VALUES (102, 2, 2, '2023-10-08', 'Completed');",
+        "INSERT INTO \"appointments\" VALUES (103, 3, 3, '2023-10-12', 'Scheduled');",
+        "INSERT INTO \"appointments\" VALUES (104, 4, 4, '2023-10-15', 'Scheduled');",
+        "INSERT INTO \"prescriptions\" VALUES (1, 1, 1, 'Lisinopril', '10mg daily');",
+        "INSERT INTO \"prescriptions\" VALUES (2, 2, 2, 'Atorvastatin', '20mg daily');",
+        "INSERT INTO \"prescriptions\" VALUES (3, 3, 3, 'Metformin', '500mg twice daily');",
+        "INSERT INTO \"prescriptions\" VALUES (4, 5, 1, 'Aspirin', '81mg daily');"
+      ],
+      "starter_questions": [
+        {
+          "question": "Show each department and number of doctors",
+          "sql": "SELECT d.dept_name, COUNT(doc.id) AS doctor_count FROM departments d LEFT JOIN doctors doc ON d.id = doc.dept_id GROUP BY d.dept_name ORDER BY doctor_count DESC"
+        },
+        {
+          "question": "Find completed appointments with patient and doctor names",
+          "sql": "SELECT p.name AS patient_name, doc.name AS doctor_name, a.appt_date FROM appointments a INNER JOIN patients p ON a.patient_id = p.id INNER JOIN doctors doc ON a.doctor_id = doc.id WHERE a.status = 'Completed' ORDER BY a.appt_date DESC"
+        },
+        {
+          "question": "Find patients older than 30 ordered by age descending",
+          "sql": "SELECT name, age, gender, admission_date FROM patients WHERE age > 30 ORDER BY age DESC"
+        }
+      ]
+    },
+    "airlines": {
+      "db_id": "airlines",
+      "display_name": "Airlines & Flights",
+      "tables": {
+        "airlines": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "airline_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "iata_code",
+              "VARCHAR(10)"
+            ],
+            [
+              "country",
+              "VARCHAR(50)"
+            ],
+            [
+              "fleet_size",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "airports": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "airport_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "code",
+              "VARCHAR(10)"
+            ],
+            [
+              "city",
+              "VARCHAR(100)"
+            ],
+            [
+              "country",
+              "VARCHAR(50)"
+            ],
+            [
+              "elevation_ft",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "flights": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "flight_no",
+              "VARCHAR(20)"
+            ],
+            [
+              "airline_id",
+              "INT"
+            ],
+            [
+              "origin_airport_id",
+              "INT"
+            ],
+            [
+              "dest_airport_id",
+              "INT"
+            ],
+            [
+              "departure_date",
+              "DATE"
+            ],
+            [
+              "distance_miles",
+              "INT"
+            ],
+            [
+              "ticket_price",
+              "DECIMAL"
+            ],
+            [
+              "is_cancelled",
+              "BOOLEAN"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "passengers": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "full_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "nationality",
+              "VARCHAR(50)"
+            ],
+            [
+              "loyalty_tier",
+              "VARCHAR(30)"
+            ],
+            [
+              "miles_balance",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "bookings": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "flight_id",
+              "INT"
+            ],
+            [
+              "passenger_id",
+              "INT"
+            ],
+            [
+              "seat_class",
+              "VARCHAR(30)"
+            ],
+            [
+              "baggage_kg",
+              "DECIMAL"
+            ],
+            [
+              "booking_date",
+              "DATE"
+            ],
+            [
+              "total_paid",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "flights": [
+          [
+            "airlines",
+            "airline_id",
+            "id"
+          ],
+          [
+            "airports",
+            "origin_airport_id",
+            "id"
+          ],
+          [
+            "airports",
+            "dest_airport_id",
+            "id"
+          ]
+        ],
+        "bookings": [
+          [
+            "flights",
+            "flight_id",
+            "id"
+          ],
+          [
+            "passengers",
+            "passenger_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"airlines\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"airline_name\" TEXT,\n  \"iata_code\" TEXT,\n  \"country\" TEXT,\n  \"fleet_size\" INTEGER\n);\n\nCREATE TABLE \"airports\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"airport_name\" TEXT,\n  \"code\" TEXT,\n  \"city\" TEXT,\n  \"country\" TEXT,\n  \"elevation_ft\" INTEGER\n);\n\nCREATE TABLE \"flights\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"flight_no\" TEXT,\n  \"airline_id\" INTEGER,\n  \"origin_airport_id\" INTEGER,\n  \"dest_airport_id\" INTEGER,\n  \"departure_date\" TEXT,\n  \"distance_miles\" INTEGER,\n  \"ticket_price\" REAL,\n  \"is_cancelled\" INTEGER,\n  FOREIGN KEY (\"airline_id\") REFERENCES \"airlines\"(\"id\"),\n  FOREIGN KEY (\"origin_airport_id\") REFERENCES \"airports\"(\"id\"),\n  FOREIGN KEY (\"dest_airport_id\") REFERENCES \"airports\"(\"id\")\n);\n\nCREATE TABLE \"passengers\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"full_name\" TEXT,\n  \"nationality\" TEXT,\n  \"loyalty_tier\" TEXT,\n  \"miles_balance\" INTEGER\n);\n\nCREATE TABLE \"bookings\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"flight_id\" INTEGER,\n  \"passenger_id\" INTEGER,\n  \"seat_class\" TEXT,\n  \"baggage_kg\" REAL,\n  \"booking_date\" TEXT,\n  \"total_paid\" REAL,\n  FOREIGN KEY (\"flight_id\") REFERENCES \"flights\"(\"id\"),\n  FOREIGN KEY (\"passenger_id\") REFERENCES \"passengers\"(\"id\")\n);",
+      "glossary": [
+        "flights.origin_airport_id & dest_airport_id: dual FKs to airports.id (use distinct table aliases e.g. orig and dest).",
+        "flights.distance_miles: route distance in miles.",
+        "flights.is_cancelled: 1 = cancelled flight, 0 = active non-cancelled flight.",
+        "bookings.total_paid: amount paid in USD; baggage_kg in kilograms."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"airlines\" VALUES (1, 'Delta Air Lines', 'DL', 'USA', 900);",
+        "INSERT INTO \"airlines\" VALUES (2, 'Lufthansa', 'LH', 'Germany', 280);",
+        "INSERT INTO \"airlines\" VALUES (3, 'Emirates', 'EK', 'UAE', 260);",
+        "INSERT INTO \"airlines\" VALUES (4, 'IndiGo', '6E', 'India', 350);",
+        "INSERT INTO \"airlines\" VALUES (5, 'Pacific Wings', 'PW', 'Canada', 45);",
+        "INSERT INTO \"airports\" VALUES (1, 'John F Kennedy Intl', 'JFK', 'New York', 'USA', 13);",
+        "INSERT INTO \"airports\" VALUES (2, 'Frankfurt Airport', 'FRA', 'Frankfurt', 'Germany', 364);",
+        "INSERT INTO \"airports\" VALUES (3, 'Dubai Intl', 'DXB', 'Dubai', 'UAE', 62);",
+        "INSERT INTO \"airports\" VALUES (4, 'Heathrow Airport', 'LHR', 'London', 'UK', 83);",
+        "INSERT INTO \"airports\" VALUES (5, 'Denver Intl', 'DEN', 'Denver', 'USA', 5434);",
+        "INSERT INTO \"flights\" VALUES (1, 'DL101', 1, 1, 4, '2024-03-10', 3451, 820.5, 0);",
+        "INSERT INTO \"flights\" VALUES (2, 'LH400', 2, 2, 1, '2024-03-12', 3855, 950.0, 0);",
+        "INSERT INTO \"flights\" VALUES (3, 'EK202', 3, 3, 1, '2024-03-15', 6849, 1450.0, 0);",
+        "INSERT INTO \"flights\" VALUES (4, 'DL205', 1, 5, 1, '2024-04-01', 1626, 310.0, 1);",
+        "INSERT INTO \"flights\" VALUES (5, 'LH902', 2, 2, 4, '2024-04-05', 406, 210.0, 0);",
+        "INSERT INTO \"flights\" VALUES (6, 'EK001', 3, 3, 4, '2023-11-20', 3414, 1100.0, 0);",
+        "INSERT INTO \"passengers\" VALUES (1, 'Olivia Carter', 'USA', 'Gold', 75000);",
+        "INSERT INTO \"passengers\" VALUES (2, 'Lukas Weber', 'Germany', 'Silver', 28000);",
+        "INSERT INTO \"passengers\" VALUES (3, 'Aarav Patel', 'India', 'Platinum', 142000);",
+        "INSERT INTO \"passengers\" VALUES (4, 'Sophia Chen', 'USA', 'Bronze', 4500);",
+        "INSERT INTO \"passengers\" VALUES (5, 'Noah Reid', 'UK', 'Gold', 61000);",
+        "INSERT INTO \"bookings\" VALUES (1, 1, 1, 'Business', 32.0, '2024-02-01', 1850.0);",
+        "INSERT INTO \"bookings\" VALUES (2, 2, 2, 'Economy', 20.0, '2024-02-15', 950.0);",
+        "INSERT INTO \"bookings\" VALUES (3, 3, 3, 'First', 40.0, '2024-02-20', 4200.0);",
+        "INSERT INTO \"bookings\" VALUES (4, 1, 3, 'Business', 30.0, '2024-02-25', 1900.0);",
+        "INSERT INTO \"bookings\" VALUES (5, 5, 4, 'Economy', 15.0, '2024-03-01', 210.0);",
+        "INSERT INTO \"bookings\" VALUES (6, 6, 1, 'Economy', 23.0, '2023-10-12', 1100.0);"
+      ],
+      "starter_questions": [
+        {
+          "question": "Show each airline name and total active flights",
+          "sql": "SELECT a.airline_name, COUNT(f.id) AS active_flights FROM airlines a LEFT JOIN flights f ON a.id = f.airline_id AND f.is_cancelled = 0 GROUP BY a.airline_name ORDER BY active_flights DESC"
+        },
+        {
+          "question": "Show flights with origin and destination airport codes",
+          "sql": "SELECT f.flight_no, orig.code AS origin_code, dest.code AS dest_code, f.ticket_price FROM flights f INNER JOIN airports orig ON f.origin_airport_id = orig.id INNER JOIN airports dest ON f.dest_airport_id = dest.id ORDER BY f.ticket_price DESC"
+        },
+        {
+          "question": "Find passengers who have never made a booking",
+          "sql": "SELECT full_name, nationality, loyalty_tier FROM passengers WHERE id NOT IN (SELECT DISTINCT passenger_id FROM bookings WHERE passenger_id IS NOT NULL)"
+        }
+      ]
+    },
+    "cinema": {
+      "db_id": "cinema",
+      "display_name": "Cinema & Movies",
+      "tables": {
+        "directors": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "nationality",
+              "VARCHAR(50)"
+            ],
+            [
+              "birth_year",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "movies": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "title",
+              "VARCHAR(150)"
+            ],
+            [
+              "director_id",
+              "INT"
+            ],
+            [
+              "genre",
+              "VARCHAR(50)"
+            ],
+            [
+              "release_year",
+              "INT"
+            ],
+            [
+              "duration_mins",
+              "INT"
+            ],
+            [
+              "box_office",
+              "DECIMAL"
+            ],
+            [
+              "rating",
+              "DECIMAL"
+            ],
+            [
+              "oscar_won",
+              "BOOLEAN"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "actors": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "country",
+              "VARCHAR(50)"
+            ],
+            [
+              "birth_year",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "castings": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "movie_id",
+              "INT"
+            ],
+            [
+              "actor_id",
+              "INT"
+            ],
+            [
+              "role_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "fee",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "screenings": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "movie_id",
+              "INT"
+            ],
+            [
+              "theater_city",
+              "VARCHAR(100)"
+            ],
+            [
+              "show_date",
+              "DATE"
+            ],
+            [
+              "tickets_sold",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "movies": [
+          [
+            "directors",
+            "director_id",
+            "id"
+          ]
+        ],
+        "castings": [
+          [
+            "movies",
+            "movie_id",
+            "id"
+          ],
+          [
+            "actors",
+            "actor_id",
+            "id"
+          ]
+        ],
+        "screenings": [
+          [
+            "movies",
+            "movie_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"directors\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"nationality\" TEXT,\n  \"birth_year\" INTEGER\n);\n\nCREATE TABLE \"movies\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"title\" TEXT,\n  \"director_id\" INTEGER,\n  \"genre\" TEXT,\n  \"release_year\" INTEGER,\n  \"duration_mins\" INTEGER,\n  \"box_office\" REAL,\n  \"rating\" REAL,\n  \"oscar_won\" INTEGER,\n  FOREIGN KEY (\"director_id\") REFERENCES \"directors\"(\"id\")\n);\n\nCREATE TABLE \"actors\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"country\" TEXT,\n  \"birth_year\" INTEGER\n);\n\nCREATE TABLE \"castings\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"movie_id\" INTEGER,\n  \"actor_id\" INTEGER,\n  \"role_name\" TEXT,\n  \"fee\" REAL,\n  FOREIGN KEY (\"movie_id\") REFERENCES \"movies\"(\"id\"),\n  FOREIGN KEY (\"actor_id\") REFERENCES \"actors\"(\"id\")\n);\n\nCREATE TABLE \"screenings\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"movie_id\" INTEGER,\n  \"theater_city\" TEXT,\n  \"show_date\" TEXT,\n  \"tickets_sold\" INTEGER,\n  FOREIGN KEY (\"movie_id\") REFERENCES \"movies\"(\"id\")\n);",
+      "glossary": [
+        "movies.box_office: stored in USD MILLIONS (e.g. 836.8 = $836.8M); compare directly in millions (e.g. > 500, NEVER multiply by 1e6).",
+        "movies.duration_mins: runtime in minutes; oscar_won: 1 = won Oscar, 0 = did not win.",
+        "castings.fee: actor fee stored in FULL USD (e.g. 20000000.0).",
+        "screenings.tickets_sold: per-screening ticket count (sum SUM(tickets_sold) for total tickets sold, NOT COUNT(*))."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"directors\" VALUES (1, 'Christopher Nolan', 'UK', 1970);",
+        "INSERT INTO \"directors\" VALUES (2, 'Denis Villeneuve', 'Canada', 1967);",
+        "INSERT INTO \"directors\" VALUES (3, 'Greta Gerwig', 'USA', 1983);",
+        "INSERT INTO \"directors\" VALUES (4, 'Hayao Miyazaki', 'Japan', 1941);",
+        "INSERT INTO \"directors\" VALUES (5, 'Sofia Coppola', 'USA', 1971);",
+        "INSERT INTO \"movies\" VALUES (1, 'Inception', 1, 'Sci-Fi', 2010, 148, 836.8, 8.8, 1);",
+        "INSERT INTO \"movies\" VALUES (2, 'Dune Part Two', 2, 'Sci-Fi', 2024, 166, 714.4, 8.5, 0);",
+        "INSERT INTO \"movies\" VALUES (3, 'Oppenheimer', 1, 'Drama', 2023, 180, 976.0, 8.4, 1);",
+        "INSERT INTO \"movies\" VALUES (4, 'Barbie', 3, 'Comedy', 2023, 114, 1445.6, 6.9, 1);",
+        "INSERT INTO \"movies\" VALUES (5, 'Spirited Away', 4, 'Animation', 2001, 125, 395.8, 8.6, 1);",
+        "INSERT INTO \"movies\" VALUES (6, 'Arrival', 2, 'Sci-Fi', 2016, 116, 203.4, 7.9, 1);",
+        "INSERT INTO \"actors\" VALUES (1, 'Leonardo DiCaprio', 'USA', 1974);",
+        "INSERT INTO \"actors\" VALUES (2, 'Timothee Chalamet', 'USA', 1995);",
+        "INSERT INTO \"actors\" VALUES (3, 'Cillian Murphy', 'Ireland', 1976);",
+        "INSERT INTO \"actors\" VALUES (4, 'Margot Robbie', 'Australia', 1990);",
+        "INSERT INTO \"actors\" VALUES (5, 'Amy Adams', 'USA', 1974);",
+        "INSERT INTO \"actors\" VALUES (6, 'Keanu Reeves', 'Canada', 1964);",
+        "INSERT INTO \"castings\" VALUES (1, 1, 1, 'Dom Cobb', 20000000.0);",
+        "INSERT INTO \"castings\" VALUES (2, 1, 3, 'Robert Fischer', 3000000.0);",
+        "INSERT INTO \"castings\" VALUES (3, 2, 2, 'Paul Atreides', 8000000.0);",
+        "INSERT INTO \"castings\" VALUES (4, 3, 3, 'J. Robert Oppenheimer', 10000000.0);",
+        "INSERT INTO \"castings\" VALUES (5, 4, 4, 'Barbie', 12500000.0);",
+        "INSERT INTO \"castings\" VALUES (6, 6, 5, 'Louise Banks', 7000000.0);",
+        "INSERT INTO \"screenings\" VALUES (1, 1, 'New York', '2023-07-15', 450);",
+        "INSERT INTO \"screenings\" VALUES (2, 2, 'London', '2024-03-10', 820);",
+        "INSERT INTO \"screenings\" VALUES (3, 3, 'New York', '2023-07-21', 980);",
+        "INSERT INTO \"screenings\" VALUES (4, 3, 'Chicago', '2023-08-05', 640);",
+        "INSERT INTO \"screenings\" VALUES (5, 4, 'Los Angeles', '2023-07-22', 1120);"
+      ],
+      "starter_questions": [
+        {
+          "question": "Find movies with rating above 8.0 ordered by box office descending",
+          "sql": "SELECT title, genre, release_year, box_office, rating FROM movies WHERE rating > 8.0 ORDER BY box_office DESC"
+        },
+        {
+          "question": "Show each director and average rating of their movies",
+          "sql": "SELECT d.name AS director_name, ROUND(AVG(m.rating), 2) AS avg_rating, COUNT(m.id) AS movie_count FROM directors d INNER JOIN movies m ON d.id = m.director_id GROUP BY d.name ORDER BY avg_rating DESC"
+        },
+        {
+          "question": "Show total tickets sold per movie",
+          "sql": "SELECT m.title, SUM(s.tickets_sold) AS total_tickets FROM movies m INNER JOIN screenings s ON m.id = s.movie_id GROUP BY m.title ORDER BY total_tickets DESC"
+        }
+      ]
+    },
+    "motorsport": {
+      "db_id": "motorsport",
+      "display_name": "Motorsport Analytics",
+      "tables": {
+        "teams": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "team_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "base_country",
+              "VARCHAR(50)"
+            ],
+            [
+              "budget_cap",
+              "DECIMAL"
+            ],
+            [
+              "championships",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "drivers": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "team_id",
+              "INT"
+            ],
+            [
+              "nationality",
+              "VARCHAR(50)"
+            ],
+            [
+              "car_number",
+              "INT"
+            ],
+            [
+              "salary",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "circuits": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "circuit_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "country",
+              "VARCHAR(50)"
+            ],
+            [
+              "lap_length_km",
+              "DECIMAL"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "races": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "race_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "circuit_id",
+              "INT"
+            ],
+            [
+              "race_date",
+              "DATE"
+            ],
+            [
+              "laps",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "race_results": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "race_id",
+              "INT"
+            ],
+            [
+              "driver_id",
+              "INT"
+            ],
+            [
+              "finish_position",
+              "INT"
+            ],
+            [
+              "points",
+              "DECIMAL"
+            ],
+            [
+              "fastest_lap_sec",
+              "DECIMAL"
+            ],
+            [
+              "dnf_reason",
+              "VARCHAR(100)"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "drivers": [
+          [
+            "teams",
+            "team_id",
+            "id"
+          ]
+        ],
+        "races": [
+          [
+            "circuits",
+            "circuit_id",
+            "id"
+          ]
+        ],
+        "race_results": [
+          [
+            "races",
+            "race_id",
+            "id"
+          ],
+          [
+            "drivers",
+            "driver_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"teams\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"team_name\" TEXT,\n  \"base_country\" TEXT,\n  \"budget_cap\" REAL,\n  \"championships\" INTEGER\n);\n\nCREATE TABLE \"drivers\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"team_id\" INTEGER,\n  \"nationality\" TEXT,\n  \"car_number\" INTEGER,\n  \"salary\" REAL,\n  FOREIGN KEY (\"team_id\") REFERENCES \"teams\"(\"id\")\n);\n\nCREATE TABLE \"circuits\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"circuit_name\" TEXT,\n  \"country\" TEXT,\n  \"lap_length_km\" REAL\n);\n\nCREATE TABLE \"races\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"race_name\" TEXT,\n  \"circuit_id\" INTEGER,\n  \"race_date\" TEXT,\n  \"laps\" INTEGER,\n  FOREIGN KEY (\"circuit_id\") REFERENCES \"circuits\"(\"id\")\n);\n\nCREATE TABLE \"race_results\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"race_id\" INTEGER,\n  \"driver_id\" INTEGER,\n  \"finish_position\" INTEGER,\n  \"points\" REAL,\n  \"fastest_lap_sec\" REAL,\n  \"dnf_reason\" TEXT,\n  FOREIGN KEY (\"race_id\") REFERENCES \"races\"(\"id\"),\n  FOREIGN KEY (\"driver_id\") REFERENCES \"drivers\"(\"id\")\n);",
+      "glossary": [
+        "teams.budget_cap: stored in USD MILLIONS (e.g. 135.0 = $135M).",
+        "drivers.salary: stored in FULL USD (e.g. 55000000.0 = $55M).",
+        "circuits.lap_length_km: track lap length in kilometers.",
+        "race_results.dnf_reason: NULL = finished cleanly, IS NOT NULL = Did Not Finish (fastest_lap_sec may be NULL on DNF)."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"teams\" VALUES (1, 'Red Bull Racing', 'UK', 135.0, 6);",
+        "INSERT INTO \"teams\" VALUES (2, 'Scuderia Ferrari', 'Italy', 135.0, 16);",
+        "INSERT INTO \"teams\" VALUES (3, 'Mercedes AMG', 'Germany', 135.0, 8);",
+        "INSERT INTO \"teams\" VALUES (4, 'McLaren', 'UK', 135.0, 8);",
+        "INSERT INTO \"teams\" VALUES (5, 'Williams', 'UK', 120.0, 9);",
+        "INSERT INTO \"drivers\" VALUES (1, 'Max Verstappen', 1, 'Netherlands', 1, 55000000.0);",
+        "INSERT INTO \"drivers\" VALUES (2, 'Charles Leclerc', 2, 'Monaco', 16, 34000000.0);",
+        "INSERT INTO \"drivers\" VALUES (3, 'Lewis Hamilton', 3, 'UK', 44, 45000000.0);",
+        "INSERT INTO \"drivers\" VALUES (4, 'Lando Norris', 4, 'UK', 4, 25000000.0);",
+        "INSERT INTO \"drivers\" VALUES (5, 'Carlos Sainz', 2, 'Spain', 55, 18000000.0);",
+        "INSERT INTO \"drivers\" VALUES (6, 'Alex Albon', 5, 'Thailand', 23, 8000000.0);",
+        "INSERT INTO \"circuits\" VALUES (1, 'Monza', 'Italy', 5.793);",
+        "INSERT INTO \"circuits\" VALUES (2, 'Silverstone', 'UK', 5.891);",
+        "INSERT INTO \"circuits\" VALUES (3, 'Suzuka', 'Japan', 5.807);",
+        "INSERT INTO \"circuits\" VALUES (4, 'Monaco', 'Monaco', 3.337);",
+        "INSERT INTO \"races\" VALUES (1, 'Italian Grand Prix', 1, '2024-09-01', 53);",
+        "INSERT INTO \"races\" VALUES (2, 'British Grand Prix', 2, '2024-07-07', 52);",
+        "INSERT INTO \"races\" VALUES (3, 'Japanese Grand Prix', 3, '2024-04-07', 53);",
+        "INSERT INTO \"races\" VALUES (4, 'Monaco Grand Prix', 4, '2024-05-26', 78);",
+        "INSERT INTO \"race_results\" VALUES (1, 1, 2, 1, 25.0, 81.432, NULL);",
+        "INSERT INTO \"race_results\" VALUES (2, 1, 4, 3, 16.0, 81.095, NULL);",
+        "INSERT INTO \"race_results\" VALUES (3, 1, 1, 6, 8.0, 82.11, NULL);",
+        "INSERT INTO \"race_results\" VALUES (4, 2, 3, 1, 25.0, 87.215, NULL);",
+        "INSERT INTO \"race_results\" VALUES (5, 2, 1, 2, 18.0, 87.501, NULL);",
+        "INSERT INTO \"race_results\" VALUES (6, 2, 2, 14, 0.0, NULL, 'Engine Failure');",
+        "INSERT INTO \"race_results\" VALUES (7, 3, 1, 1, 26.0, 93.706, NULL);",
+        "INSERT INTO \"race_results\" VALUES (8, 3, 5, 3, 15.0, 94.12, NULL);",
+        "INSERT INTO \"race_results\" VALUES (9, 4, 2, 1, 25.0, 74.165, NULL);",
+        "INSERT INTO \"race_results\" VALUES (10, 4, 3, 7, 6.0, 72.165, NULL);",
+        "INSERT INTO \"race_results\" VALUES (11, 4, 4, 4, 12.0, 73.8, NULL);"
+      ],
+      "starter_questions": [
+        {
+          "question": "Show each team name and total points scored",
+          "sql": "SELECT t.team_name, ROUND(SUM(rr.points), 2) AS total_points FROM teams t INNER JOIN drivers d ON t.id = d.team_id INNER JOIN race_results rr ON d.id = rr.driver_id GROUP BY t.team_name ORDER BY total_points DESC"
+        },
+        {
+          "question": "Find drivers ordered by salary descending",
+          "sql": "SELECT d.name, t.team_name, d.nationality, d.salary FROM drivers d INNER JOIN teams t ON d.team_id = t.id ORDER BY d.salary DESC"
+        },
+        {
+          "question": "Find race results where dnf_reason is not null",
+          "sql": "SELECT d.name AS driver_name, r.race_name, rr.dnf_reason FROM race_results rr INNER JOIN drivers d ON rr.driver_id = d.id INNER JOIN races r ON rr.race_id = r.id WHERE rr.dnf_reason IS NOT NULL"
+        }
+      ]
+    },
+    "enterprise_saas": {
+      "db_id": "enterprise_saas",
+      "display_name": "Enterprise SaaS",
+      "tables": {
+        "organizations": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "org_name",
+              "VARCHAR(100)"
+            ],
+            [
+              "industry",
+              "VARCHAR(50)"
+            ],
+            [
+              "country",
+              "VARCHAR(50)"
+            ],
+            [
+              "employee_count",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "users": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "name",
+              "VARCHAR(100)"
+            ],
+            [
+              "org_id",
+              "INT"
+            ],
+            [
+              "manager_id",
+              "INT"
+            ],
+            [
+              "role",
+              "VARCHAR(50)"
+            ],
+            [
+              "is_active",
+              "BOOLEAN"
+            ],
+            [
+              "joined_date",
+              "DATE"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "plans": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "plan_name",
+              "VARCHAR(50)"
+            ],
+            [
+              "monthly_price",
+              "DECIMAL"
+            ],
+            [
+              "max_seats",
+              "INT"
+            ],
+            [
+              "sla_hours",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "subscriptions": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "org_id",
+              "INT"
+            ],
+            [
+              "plan_id",
+              "INT"
+            ],
+            [
+              "start_date",
+              "DATE"
+            ],
+            [
+              "status",
+              "VARCHAR(50)"
+            ],
+            [
+              "seats_used",
+              "INT"
+            ]
+          ],
+          "primary_key": "id"
+        },
+        "support_tickets": {
+          "columns": [
+            [
+              "id",
+              "INT"
+            ],
+            [
+              "org_id",
+              "INT"
+            ],
+            [
+              "assigned_user_id",
+              "INT"
+            ],
+            [
+              "priority",
+              "VARCHAR(30)"
+            ],
+            [
+              "resolution_hours",
+              "DECIMAL"
+            ],
+            [
+              "created_date",
+              "DATE"
+            ],
+            [
+              "is_resolved",
+              "BOOLEAN"
+            ]
+          ],
+          "primary_key": "id"
+        }
+      },
+      "foreign_keys": {
+        "users": [
+          [
+            "organizations",
+            "org_id",
+            "id"
+          ],
+          [
+            "users",
+            "manager_id",
+            "id"
+          ]
+        ],
+        "subscriptions": [
+          [
+            "organizations",
+            "org_id",
+            "id"
+          ],
+          [
+            "plans",
+            "plan_id",
+            "id"
+          ]
+        ],
+        "support_tickets": [
+          [
+            "organizations",
+            "org_id",
+            "id"
+          ],
+          [
+            "users",
+            "assigned_user_id",
+            "id"
+          ]
+        ]
+      },
+      "ddl": "CREATE TABLE \"organizations\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"org_name\" TEXT,\n  \"industry\" TEXT,\n  \"country\" TEXT,\n  \"employee_count\" INTEGER\n);\n\nCREATE TABLE \"users\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"name\" TEXT,\n  \"org_id\" INTEGER,\n  \"manager_id\" INTEGER,\n  \"role\" TEXT,\n  \"is_active\" INTEGER,\n  \"joined_date\" TEXT,\n  FOREIGN KEY (\"org_id\") REFERENCES \"organizations\"(\"id\"),\n  FOREIGN KEY (\"manager_id\") REFERENCES \"users\"(\"id\")\n);\n\nCREATE TABLE \"plans\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"plan_name\" TEXT,\n  \"monthly_price\" REAL,\n  \"max_seats\" INTEGER,\n  \"sla_hours\" INTEGER\n);\n\nCREATE TABLE \"subscriptions\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"org_id\" INTEGER,\n  \"plan_id\" INTEGER,\n  \"start_date\" TEXT,\n  \"status\" TEXT,\n  \"seats_used\" INTEGER,\n  FOREIGN KEY (\"org_id\") REFERENCES \"organizations\"(\"id\"),\n  FOREIGN KEY (\"plan_id\") REFERENCES \"plans\"(\"id\")\n);\n\nCREATE TABLE \"support_tickets\" (\n  \"id\" INTEGER PRIMARY KEY,\n  \"org_id\" INTEGER,\n  \"assigned_user_id\" INTEGER,\n  \"priority\" TEXT,\n  \"resolution_hours\" REAL,\n  \"created_date\" TEXT,\n  \"is_resolved\" INTEGER,\n  FOREIGN KEY (\"org_id\") REFERENCES \"organizations\"(\"id\"),\n  FOREIGN KEY (\"assigned_user_id\") REFERENCES \"users\"(\"id\")\n);",
+      "glossary": [
+        "users.manager_id: self-FK to users.id; NULL means top-level user with no manager.",
+        "users.is_active: 1 = active user, 0 = inactive.",
+        "plans.monthly_price: monthly plan price in USD; sla_hours in hours.",
+        "support_tickets.resolution_hours: hours to close (NULL when is_resolved = 0 open ticket)."
+      ],
+      "seed_sql": [
+        "INSERT INTO \"organizations\" VALUES (1, 'Acme Cloud', 'Technology', 'USA', 450);",
+        "INSERT INTO \"organizations\" VALUES (2, 'Nordic Health', 'Healthcare', 'Sweden', 1200);",
+        "INSERT INTO \"organizations\" VALUES (3, 'Apex FinTech', 'Finance', 'UK', 220);",
+        "INSERT INTO \"organizations\" VALUES (4, 'Orion Logistics', 'Supply Chain', 'Germany', 800);",
+        "INSERT INTO \"organizations\" VALUES (5, 'Echo Media', 'Media', 'USA', 90);",
+        "INSERT INTO \"users\" VALUES (1, 'Alice Morgan', 1, NULL, 'VP Engineering', 1, '2021-01-15');",
+        "INSERT INTO \"users\" VALUES (2, 'Bob Lin', 1, 1, 'Staff Engineer', 1, '2021-06-01');",
+        "INSERT INTO \"users\" VALUES (3, 'Clara Diaz', 1, 1, 'Product Manager', 1, '2022-03-10');",
+        "INSERT INTO \"users\" VALUES (4, 'David Patel', 2, NULL, 'CTO', 1, '2020-11-05');",
+        "INSERT INTO \"users\" VALUES (5, 'Eva Novak', 2, 4, 'Security Lead', 0, '2021-09-20');",
+        "INSERT INTO \"users\" VALUES (6, 'Frank Meyer', 3, NULL, 'Operations Lead', 1, '2023-02-14');",
+        "INSERT INTO \"plans\" VALUES (1, 'Starter', 49.0, 10, 48);",
+        "INSERT INTO \"plans\" VALUES (2, 'Growth', 199.0, 50, 12);",
+        "INSERT INTO \"plans\" VALUES (3, 'Enterprise', 999.0, 500, 2);",
+        "INSERT INTO \"subscriptions\" VALUES (1, 1, 3, '2023-01-01', 'Active', 310);",
+        "INSERT INTO \"subscriptions\" VALUES (2, 2, 3, '2022-06-15', 'Active', 480);",
+        "INSERT INTO \"subscriptions\" VALUES (3, 3, 2, '2023-09-01', 'Active', 42);",
+        "INSERT INTO \"subscriptions\" VALUES (4, 4, 2, '2022-11-01', 'Cancelled', 0);",
+        "INSERT INTO \"subscriptions\" VALUES (5, 5, 1, '2024-01-10', 'Trial', 6);",
+        "INSERT INTO \"support_tickets\" VALUES (1, 1, 2, 'High', 3.5, '2024-04-01', 1);",
+        "INSERT INTO \"support_tickets\" VALUES (2, 1, 2, 'Critical', 1.2, '2024-04-10', 1);",
+        "INSERT INTO \"support_tickets\" VALUES (3, 2, 4, 'High', 6.0, '2024-04-12', 1);",
+        "INSERT INTO \"support_tickets\" VALUES (4, 3, 6, 'Medium', NULL, '2024-04-18', 0);",
+        "INSERT INTO \"support_tickets\" VALUES (5, 2, 5, 'Low', NULL, '2024-04-20', 0);"
+      ],
+      "starter_questions": [
+        {
+          "question": "Find each user and their manager name",
+          "sql": "SELECT u.name AS user_name, u.role, COALESCE(m.name, 'Top-Level') AS manager_name FROM users u LEFT JOIN users m ON u.manager_id = m.id"
+        },
+        {
+          "question": "Find organizations with unresolved support tickets",
+          "sql": "SELECT o.org_name, COUNT(st.id) AS open_tickets FROM organizations o INNER JOIN support_tickets st ON o.id = st.org_id WHERE st.is_resolved = 0 GROUP BY o.org_name ORDER BY open_tickets DESC"
+        },
+        {
+          "question": "Show active subscriptions with plan name and monthly price",
+          "sql": "SELECT o.org_name, p.plan_name, p.monthly_price, s.seats_used FROM subscriptions s INNER JOIN organizations o ON s.org_id = o.id INNER JOIN plans p ON s.plan_id = p.id WHERE s.status = 'Active' ORDER BY p.monthly_price DESC"
+        }
+      ]
+    }
+  }
+}

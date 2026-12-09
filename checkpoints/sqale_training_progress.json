@@ -1,0 +1,238 @@
+{
+  "completed_shards": 33,
+  "total_samples_trained": 515810,
+  "lowest_loss": 4.928993736064263,
+  "history": [
+    {
+      "shard": 1,
+      "filename": "data/train-00000-of-00033.parquet",
+      "samples": 15627,
+      "loss": 5.594541189147205,
+      "duration_s": 1507.4918847084045
+    },
+    {
+      "shard": 2,
+      "filename": "data/train-00001-of-00033.parquet",
+      "samples": 15635,
+      "loss": 5.27686271434877,
+      "duration_s": 1452.2116525173187
+    },
+    {
+      "shard": 3,
+      "filename": "data/train-00002-of-00033.parquet",
+      "samples": 15637,
+      "loss": 5.353270600481731,
+      "duration_s": 1911.5694856643677
+    },
+    {
+      "shard": 4,
+      "filename": "data/train-00003-of-00033.parquet",
+      "samples": 15621,
+      "loss": 5.139881637198793,
+      "duration_s": 1151.8811728954315
+    },
+    {
+      "shard": 5,
+      "filename": "data/train-00004-of-00033.parquet",
+      "samples": 15620,
+      "loss": 4.943110121783547,
+      "duration_s": 1083.233267068863
+    },
+    {
+      "shard": 6,
+      "filename": "data/train-00005-of-00033.parquet",
+      "samples": 15631,
+      "loss": 4.953503231329421,
+      "duration_s": 1137.050636768341
+    },
+    {
+      "shard": 7,
+      "filename": "data/train-00006-of-00033.parquet",
+      "samples": 15628,
+      "loss": 4.928993736064263,
+      "duration_s": 1197.7658784389496
+    },
+    {
+      "shard": 8,
+      "filename": "data/train-00007-of-00033.parquet",
+      "samples": 15639,
+      "loss": 4.971661794892605,
+      "duration_s": 1427.6485829353333
+    },
+    {
+      "shard": 9,
+      "filename": "data/train-00008-of-00033.parquet",
+      "samples": 15633,
+      "loss": 5.092480056856307,
+      "duration_s": 1780.0775892734528
+    },
+    {
+      "shard": 10,
+      "filename": "data/train-00009-of-00033.parquet",
+      "samples": 15629,
+      "loss": 5.0637919147078,
+      "duration_s": 1879.8707177639008
+    },
+    {
+      "shard": 11,
+      "filename": "data/train-00010-of-00033.parquet",
+      "samples": 15631,
+      "loss": 5.073128019617623,
+      "duration_s": 1750.1409814357758
+    },
+    {
+      "shard": 12,
+      "filename": "data/train-00011-of-00033.parquet",
+      "samples": 15639,
+      "loss": 5.069641555013832,
+      "duration_s": 1830.5480864048004
+    },
+    {
+      "shard": 13,
+      "filename": "data/train-00012-of-00033.parquet",
+      "samples": 15637,
+      "loss": 4.981781991712886,
+      "duration_s": 1979.654321193695
+    },
+    {
+      "shard": 14,
+      "filename": "data/train-00013-of-00033.parquet",
+      "samples": 15623,
+      "loss": 5.040462285219283,
+      "duration_s": 1879.798471212387
+    },
+    {
+      "shard": 15,
+      "filename": "data/train-00014-of-00033.parquet",
+      "samples": 15625,
+      "loss": 5.048081908001734,
+      "duration_s": 2089.543134689331
+    },
+    {
+      "shard": 16,
+      "filename": "data/train-00015-of-00033.parquet",
+      "samples": 15634,
+      "loss": 5.1872247879246745,
+      "duration_s": 1817.5261905193329
+    },
+    {
+      "shard": 17,
+      "filename": "data/train-00016-of-00033.parquet",
+      "samples": 15628,
+      "loss": 5.1091534033387225,
+      "duration_s": 1857.4224879741669
+    },
+    {
+      "shard": 18,
+      "filename": "data/train-00017-of-00033.parquet",
+      "samples": 15630,
+      "loss": 5.1847847166236924,
+      "duration_s": 1932.945211648941
+    },
+    {
+      "shard": 19,
+      "filename": "data/train-00018-of-00033.parquet",
+      "samples": 15622,
+      "loss": 5.653872468476402,
+      "duration_s": 1942.5627310276031
+    },
+    {
+      "shard": 20,
+      "filename": "data/train-00019-of-00033.parquet",
+      "samples": 15631,
+      "loss": 5.764429136287947,
+      "duration_s": 1789.3419349193573
+    },
+    {
+      "shard": 21,
+      "filename": "data/train-00020-of-00033.parquet",
+      "samples": 15635,
+      "loss": 6.233629264714527,
+      "duration_s": 1832.9604306221008
+    },
+    {
+      "shard": 22,
+      "filename": "data/train-00021-of-00033.parquet",
+      "samples": 15627,
+      "loss": 6.770347027690864,
+      "duration_s": 1948.7637763023376
+    },
+    {
+      "shard": 23,
+      "filename": "data/train-00022-of-00033.parquet",
+      "samples": 15632,
+      "loss": 6.783997299724805,
+      "duration_s": 2246.7554869651794
+    },
+    {
+      "shard": 24,
+      "filename": "data/train-00023-of-00033.parquet",
+      "samples": 15628,
+      "loss": 6.883069187585561,
+      "duration_s": 2110.0361833572388
+    },
+    {
+      "shard": 25,
+      "filename": "data/train-00024-of-00033.parquet",
+      "samples": 15641,
+      "loss": 6.867890347244793,
+      "duration_s": 2017.1161251068115
+    },
+    {
+      "shard": 26,
+      "filename": "data/train-00025-of-00033.parquet",
+      "samples": 15634,
+      "loss": 7.29939736520342,
+      "duration_s": 2096.3740446567535
+    },
+    {
+      "shard": 27,
+      "filename": "data/train-00026-of-00033.parquet",
+      "samples": 15629,
+      "loss": 7.067616320338961,
+      "duration_s": 2095.2442243099213
+    },
+    {
+      "shard": 28,
+      "filename": "data/train-00027-of-00033.parquet",
+      "samples": 15638,
+      "loss": 7.0534914695412105,
+      "duration_s": 1919.6166071891785
+    },
+    {
+      "shard": 29,
+      "filename": "data/train-00028-of-00033.parquet",
+      "samples": 15629,
+      "loss": 7.263746174810366,
+      "duration_s": 1898.4983620643616
+    },
+    {
+      "shard": 30,
+      "filename": "data/train-00029-of-00033.parquet",
+      "samples": 15626,
+      "loss": 7.562172104732147,
+      "duration_s": 2133.409956216812
+    },
+    {
+      "shard": 31,
+      "filename": "data/train-00030-of-00033.parquet",
+      "samples": 15635,
+      "loss": 7.787378940114214,
+      "duration_s": 2099.4894440174103
+    },
+    {
+      "shard": 32,
+      "filename": "data/train-00031-of-00033.parquet",
+      "samples": 15632,
+      "loss": 7.756827309575305,
+      "duration_s": 1996.7411479949951
+    },
+    {
+      "shard": 33,
+      "filename": "data/train-00032-of-00033.parquet",
+      "samples": 15624,
+      "loss": 7.763536621944061,
+      "duration_s": 2123.0750980377197
+    }
+  ]
+}

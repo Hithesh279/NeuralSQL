@@ -1,0 +1,2106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NeuralSQL - From-Scratch Text-to-SQL Engine</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Highlight.js for Light SQL Syntax Highlighting -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/sql.min.js"></script>
+  
+  <!-- Google Fonts: Fraunces (Editorial Serif) & Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;0,9..144,800;1,9..144,500;1,9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Fraunces"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            dribbble: {
+              blue: '#2B47FC',
+              mint: '#C7EED8',
+              mintDark: '#0D5A36',
+              yellow: '#FDF1C9',
+              yellowDark: '#854D0E',
+              lilac: '#EAE6FE',
+              lilacDark: '#5B21B6',
+              cream: '#FBF9F5',
+              coral: '#FFDEE2',
+              dark: '#0F172A',
+            }
+          },
+          boxShadow: {
+            'bento': '0 8px 30px rgba(15, 23, 42, 0.06)',
+            'bento-hover': '0 16px 40px rgba(15, 23, 42, 0.1)',
+            'pill': '0 2px 10px rgba(0, 0, 0, 0.08)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom light theme scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #fbf9f5; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Fluid Animations */
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideDownFade {
+      from { opacity: 0; transform: translateY(-12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes modalPop {
+      0% { opacity: 0; transform: scale(0.94) translateY(12px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes floatSoft {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+
+    .animate-slide-up { animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .animate-slide-down { animation: slideDownFade 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .animate-modal { animation: modalPop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .animate-float { animation: floatSoft 3s ease-in-out infinite; }
+
+    /* SQL Code Syntax Colors */
+    pre code.hljs {
+      background: transparent !important;
+      padding: 0 !important;
+      font-size: 0.9rem !important;
+      line-height: 1.7 !important;
+      color: #0f172a !important;
+    }
+    .hljs-keyword, .hljs-built_in {
+      color: #2b47fc !important; /* Dribbble Cobalt Blue */
+      font-weight: 800 !important;
+    }
+    .hljs-title.function_, .hljs-function {
+      color: #7c3aed !important; /* Rich Purple */
+      font-weight: 700 !important;
+    }
+    .hljs-string {
+      color: #059669 !important; /* Mint Green */
+      font-weight: 600 !important;
+    }
+    .hljs-number {
+      color: #d97706 !important; /* Warm Gold */
+      font-weight: 700 !important;
+    }
+    .hljs-comment {
+      color: #94a3b8 !important;
+      font-style: italic !important;
+    }
+    .hljs-operator {
+      color: #e11d48 !important;
+      font-weight: 600 !important;
+    }
+
+    /* Overlapping Arcs Graphic from Dribbble Shot */
+    .arc-swatch {
+      width: 60px;
+      height: 90px;
+      border-top-left-radius: 9999px;
+      border-top-right-radius: 9999px;
+      border: 2px solid #0f172a;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .arc-swatch:hover {
+      transform: translateY(-8px);
+      box-shadow: 0 10px 20px -3px rgba(0, 0, 0, 0.15);
+    }
+  </style>
+</head>
+<body class="bg-[#FBF9F5] text-slate-800 min-h-screen flex flex-col antialiased selection:bg-[#2B47FC] selection:text-white">
+
+  <!-- TOP NAVIGATION HEADER (Dribbble author bar style) -->
+  <header class="bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 transition-all duration-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 py-3.5 flex items-center justify-between">
+      
+      <!-- Left: Logo & Status Tag -->
+      <div class="flex items-center space-x-3.5">
+        <div class="w-11 h-11 rounded-full bg-[#2B47FC] text-white flex items-center justify-center font-serif text-xl font-bold shadow-md shadow-blue-500/20">
+          N
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <h1 class="text-base font-extrabold text-slate-900 tracking-tight">NeuralSQL</h1>
+            <span id="badge-engine-status" class="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold bg-[#C7EED8] text-[#0D5A36] border border-[#A2DFBB] rounded-full">
+              ● 100% Local Engine
+            </span>
+            <span id="badge-brain-mode" class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 rounded-full">
+              Zero Cloud APIs
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 font-medium">Local Dual-Brain PyTorch AST + Offline Qwen-SQL-Writer Engine with SQLite Sandbox</p>
+        </div>
+      </div>
+
+      <!-- Right: Action Buttons in Dribbble Shot Style -->
+      <div class="flex items-center space-x-2.5 text-xs">
+        <button id="btn-open-preview" class="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-full font-bold text-slate-700 transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+          🔍 Preview Tables
+        </button>
+        <button id="btn-open-customize" class="px-3.5 py-2 bg-white hover:bg-blue-50/60 border border-blue-400 text-blue-700 rounded-full font-bold transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0 flex items-center space-x-1.5">
+          <span>⚙️ Customize Active DB</span>
+        </button>
+        <button id="btn-open-add-db" class="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-full font-bold text-slate-700 transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+          + Add Database
+        </button>
+        <button id="btn-toggle-sql-console" class="px-4 py-2 bg-slate-950 hover:bg-slate-800 text-white rounded-full font-extrabold tracking-wide transition shadow-md hover:-translate-y-0.5 active:translate-y-0">
+          SQL Console
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- HERO SECTION WITH EDITORIAL HEADLINE -->
+  <section class="max-w-5xl mx-auto px-4 pt-10 pb-6 text-center space-y-3">
+    <h2 class="text-3xl sm:text-4xl md:text-5xl font-serif font-bold text-slate-950 tracking-tight leading-[1.15]">
+      Translating English into 
+      <span class="inline-block px-4 py-0.5 bg-[#2B47FC] text-white rounded-full -rotate-2 shadow-sm font-serif italic mx-1 font-semibold text-3xl sm:text-4xl md:text-5xl">production</span> 
+      SQL queries, instantly
+    </h2>
+    <p class="text-sm md:text-base text-slate-500 font-medium max-w-2xl mx-auto leading-relaxed">
+      Whether querying complex window functions, multi-table joins, or aggregations, NeuralSQL turns plain English into deterministic, sandbox-verified ANSI SQL.
+    </p>
+  </section>
+
+  <!-- AUTO-SWITCH BANNER ALERT -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+    <div id="auto-switch-alert" class="hidden mb-6 p-4 bg-gradient-to-r from-blue-50 via-cyan-50 to-indigo-50 border-2 border-blue-200 text-blue-950 rounded-3xl text-xs font-semibold flex items-center space-x-3 shadow-bento animate-slide-down">
+      <div class="w-8 h-8 rounded-full bg-[#2B47FC] text-white flex items-center justify-center font-bold text-sm shadow-sm flex-shrink-0">💡</div>
+      <div class="flex-1">
+        <span class="font-extrabold text-slate-900 block text-xs">Cross-Schema Router Auto-Switched</span>
+        <span id="auto-switch-text" class="text-blue-900 font-medium"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN BENTO GRID CONTAINER -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-12 space-y-6">
+
+    <!-- BENTO GRID: ROW 1 (3 Cards) -->
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+
+      <!-- CARD 1: COBALT BLUE CARD ("Similar target audience" Style from Screenshot) -->
+      <div class="md:col-span-5 bg-[#2B47FC] text-white p-6 sm:p-7 rounded-[32px] shadow-bento flex flex-col justify-between relative overflow-hidden group min-h-[360px] border-2 border-blue-800">
+        
+        <!-- Top: Heading -->
+        <div class="space-y-2 z-10">
+          <span class="text-[11px] font-mono tracking-widest uppercase text-blue-200 font-bold block">100% Neural AST Engine</span>
+          <h3 class="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-white leading-snug">
+            Ask your database<br>in plain English
+          </h3>
+        </div>
+
+        <!-- Middle: Query Input Box on Blue Surface -->
+        <div class="my-5 z-10 space-y-2">
+          <div class="relative">
+            <input id="query-input" type="text"
+              placeholder="e.g. Top two highest-paid instructors in each department"
+              class="w-full pl-4 pr-10 py-3.5 bg-white text-slate-900 placeholder:text-slate-400 font-semibold text-xs sm:text-sm rounded-2xl border-2 border-blue-900/40 focus:outline-none focus:ring-4 focus:ring-white/30 shadow-inner transition">
+            <button id="btn-clear-query" class="absolute right-3 top-3.5 text-slate-400 hover:text-slate-600 font-bold text-xs">✕</button>
+          </div>
+          <div class="flex justify-between items-center text-[10px] text-blue-100 font-mono">
+            <span>Press <kbd class="px-1.5 py-0.5 bg-blue-800 rounded text-white font-bold">Enter ↵</kbd></span>
+            <span id="active-db-badge" class="font-bold uppercase tracking-wider bg-blue-900/60 px-2 py-0.5 rounded-full border border-blue-400/30">University DB</span>
+          </div>
+        </div>
+
+        <!-- Floating Decorative Circle Badges (Direct from Dribbble shot!) -->
+        <div class="absolute -right-6 -bottom-6 w-52 h-52 rounded-full border-2 border-white/20 bg-blue-500/20 pointer-events-none"></div>
+        <div class="absolute right-6 top-8 w-14 h-14 rounded-full border-2 border-black bg-white text-slate-900 flex items-center justify-center font-bold text-xs shadow-md">
+          🎓 CS
+        </div>
+        <div class="absolute right-24 bottom-14 w-12 h-12 rounded-full border-2 border-black bg-[#C7EED8] text-[#0D5A36] flex items-center justify-center font-bold text-xs shadow-md">
+          💰 125k
+        </div>
+
+        <!-- Bottom: Black Pill Submit Button -->
+        <div class="z-10 pt-2">
+          <button id="btn-submit" class="w-full sm:w-auto px-7 py-3 bg-black hover:bg-slate-900 text-white rounded-full font-extrabold text-xs tracking-wider uppercase transition shadow-pill flex items-center justify-center space-x-2 hover:-translate-y-0.5 active:translate-y-0">
+            <span id="btn-submit-text">TRANSLATE & RUN</span>
+            <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- CARD 2: CORAL PINK CARD ("Schema Routing" Style) -->
+      <div class="md:col-span-3 bg-[#FFDEE2] p-6 rounded-[32px] shadow-bento border-2 border-[#F8B4BD] flex flex-col justify-between hover:shadow-bento-hover transition-all duration-300">
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-rose-900 font-bold block mb-2">Schema Routing</span>
+          <div class="space-y-2 mb-4">
+            <!-- Miniature category item 1 -->
+            <div class="p-3 bg-white/90 border border-slate-900/10 rounded-2xl flex items-center space-x-3 shadow-xs">
+              <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center font-bold text-sm">🎓</div>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-extrabold text-slate-800 truncate">University Schema</div>
+                <div class="text-[10px] text-slate-500">instructors, departments</div>
+              </div>
+            </div>
+            <!-- Miniature category item 2 -->
+            <div class="p-3 bg-white/90 border border-slate-900/10 rounded-2xl flex items-center space-x-3 shadow-xs">
+              <div class="w-8 h-8 rounded-xl bg-purple-100 text-purple-800 flex items-center justify-center font-bold text-sm">💼</div>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-extrabold text-slate-800 truncate">HR Enterprise</div>
+                <div class="text-[10px] text-slate-500">employees, salaries</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-base font-serif font-bold text-rose-950">
+            Cross-Database<br>Intelligent Router
+          </h4>
+          <p class="text-[11px] text-rose-900/80 mt-1 font-medium">Keywords auto-route to correct tables with zero configuration.</p>
+        </div>
+      </div>
+
+      <!-- CARD 3: SAGE MINT CARD ("Similar values to each product" Style with Chart Card) -->
+      <div class="md:col-span-4 bg-[#C7EED8] p-6 rounded-[32px] shadow-bento border-2 border-[#A2DFBB] flex flex-col justify-between relative overflow-hidden group">
+        
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-[#0D5A36] font-bold block mb-1">Live Telemetry</span>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-[#0D5A36] leading-snug">
+            Deterministic Sandbox<br>Verification
+          </h3>
+        </div>
+
+        <!-- Floating White Analytics Card with Sparkline & Tag (Direct from Dribbble shot!) -->
+        <div class="my-4 bg-white p-4 rounded-2xl border-2 border-slate-900/10 shadow-sm space-y-3 relative">
+          <div class="flex justify-between items-start">
+            <div>
+              <span class="text-[10px] text-slate-400 font-bold uppercase block">Inference Latency</span>
+              <span id="stat-inf-time" class="text-2xl font-black text-slate-900 font-mono">--</span>
+            </div>
+            <span id="stat-eg-time" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
+              ⚡ Ready EG
+            </span>
+          </div>
+
+          <!-- Mini SVG Sparkline Wave (Like in Dribbble screenshot) -->
+          <div class="h-10 w-full flex items-end">
+            <svg class="w-full h-8 text-emerald-500 overflow-visible" viewBox="0 0 100 25" preserveAspectRatio="none">
+              <path d="M0 20 L20 18 L40 8 L60 16 L80 4 L100 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+
+          <!-- Mini Black Tooltip Pill (Direct from Dribbble shot!) -->
+          <div class="flex justify-between items-center pt-1 border-t border-slate-100 text-[10px]">
+            <span class="font-bold text-slate-500 font-mono">Sandbox:</span>
+            <span id="badge-eg" class="bg-black text-white px-2 py-0.5 rounded-md font-mono font-bold">VERIFIED 100%</span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-xs font-bold text-[#0D5A36]">
+          <span>SQLite In-Memory Execution</span>
+          <span>Zero Hallucinations</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- BENTO GRID: ROW 2 (3 Cards) -->
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+
+      <!-- CARD 4: CREAM CARD WITH OVERLAPPING PASTEL ARCS ("Get Ready to See the New Light") -->
+      <div class="md:col-span-4 bg-[#F5F2EB] p-6 rounded-[32px] shadow-bento border-2 border-slate-300/80 flex flex-col justify-between relative overflow-hidden">
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-slate-500 font-bold block mb-1">Color Pallet • One-Click Prompts</span>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-slate-900 leading-snug">
+            Get Ready to See<br>the Exact SQL
+          </h3>
+          <p class="text-xs text-slate-500 mt-1 font-medium">Click any arc swatch below to execute the analytical query instantly:</p>
+        </div>
+
+        <!-- Overlapping Arched Color Swatches (Directly inspired by Dribbble screenshot!) -->
+        <div class="pt-6 pb-1 flex items-end justify-center -space-x-3">
+          <!-- Swatch 1: Lilac -->
+          <button class="arc-swatch bg-[#C7B9FE] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-purple-950 text-center"
+            title="Top two highest-paid instructors in each department"
+            onclick="fillAndRunPrompt('Top two highest-paid instructors in each department')">
+            <span class="text-xs">🏆</span>
+            <span class="truncate w-full">Top 2</span>
+          </button>
+          <!-- Swatch 2: Cobalt Blue -->
+          <button class="arc-swatch bg-[#2B47FC] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-white text-center"
+            title="Total enrollments in each department"
+            onclick="fillAndRunPrompt('Total enrollments in each department')">
+            <span class="text-xs">📊</span>
+            <span class="truncate w-full">Total</span>
+          </button>
+          <!-- Swatch 3: Mint Green -->
+          <button class="arc-swatch bg-[#C7EED8] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-[#0D5A36] text-center"
+            title="Students enrolled in more than one course"
+            onclick="fillAndRunPrompt('Students enrolled in more than one course')">
+            <span class="text-xs">🎯</span>
+            <span class="truncate w-full">Having</span>
+          </button>
+          <!-- Swatch 4: Butter Yellow -->
+          <button class="arc-swatch bg-[#FDF1C9] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-yellow-900 text-center"
+            title="salary in descending order"
+            onclick="fillAndRunPrompt('salary in descending order')">
+            <span class="text-xs">⚡</span>
+            <span class="truncate w-full">Sort</span>
+          </button>
+          <!-- Swatch 5: Coral Pink -->
+          <button class="arc-swatch bg-[#FFDEE2] hover:z-20 cursor-pointer flex flex-col items-center justify-center p-1 text-[9px] font-bold text-rose-950 text-center"
+            title="Average salary of employees in each department"
+            onclick="fillAndRunPrompt('Average salary of employees in each department')">
+            <span class="text-xs">📈</span>
+            <span class="truncate w-full">Avg</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- CARD 5: BUTTER PASTEL YELLOW CARD ("Brands & Profits" Style from Screenshot) -->
+      <div class="md:col-span-4 bg-[#FDF1C9] p-6 rounded-[32px] shadow-bento border-2 border-[#F9E298] flex flex-col justify-between">
+        <div>
+          <!-- Monogram Logo S like in screenshot -->
+          <div class="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center font-serif font-bold text-sm mb-2 shadow-xs">
+            S
+          </div>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-slate-900 leading-snug">
+            Schemas & Databases
+          </h3>
+          <p class="text-xs text-yellow-900/80 mt-1 font-medium">Switch databases or connect your own files.</p>
+        </div>
+
+        <!-- Phone Card Mockup Style (From Dribbble shot!) -->
+        <div class="my-4 bg-white p-3.5 rounded-2xl border-2 border-slate-900/10 shadow-xs space-y-2.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-extrabold text-slate-800">Active Schema:</span>
+            <select id="db-select" class="bg-slate-100 font-bold text-xs rounded-lg px-2.5 py-1 text-slate-800 border border-slate-300 focus:outline-none cursor-pointer">
+              <!-- Populated dynamically via JS -->
+            </select>
+          </div>
+          <div class="p-2 bg-yellow-50/70 border border-yellow-200/60 rounded-xl text-[11px] text-yellow-900 flex items-center justify-between font-mono">
+            <span>Tables loaded:</span>
+            <span id="table-count" class="font-bold">5 tables</span>
+          </div>
+        </div>
+
+        <div class="flex items-center space-x-2 pt-1">
+          <button id="btn-quick-customize" class="flex-1 py-2 px-3 bg-white hover:bg-slate-50 border-2 border-slate-900 text-slate-900 rounded-full font-bold text-xs transition text-center shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+            ⚙️ Customize DB
+          </button>
+          <button id="btn-quick-add" class="flex-1 py-2 px-3 bg-black hover:bg-slate-900 text-white rounded-full font-bold text-xs transition text-center shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+            + Custom DB
+          </button>
+          <button id="btn-delete-custom-db" title="Delete custom database" class="hidden py-2 px-3 bg-rose-50 hover:bg-rose-100 border-2 border-rose-400 text-rose-800 rounded-full font-bold text-xs transition shadow-2xs">
+            🗑
+          </button>
+        </div>
+      </div>
+
+      <!-- CARD 6: LILAC / PURPLE CARD WITH GENERATED SQL TEASER & METRICS -->
+      <div class="md:col-span-4 bg-[#EAE6FE] p-6 rounded-[32px] shadow-bento border-2 border-[#D8CEFD] flex flex-col justify-between relative overflow-hidden">
+        <div>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-purple-900 font-bold block mb-1">AST Tree Grammar</span>
+          <h3 class="text-xl sm:text-2xl font-serif font-bold text-purple-950 leading-snug">
+            Relation-Aware AST
+          </h3>
+          <p class="text-xs text-purple-800/80 mt-1 font-medium">Zero hallucinated column names with type-constrained beam search.</p>
+        </div>
+
+        <!-- Isometric Pill / Hexagonal Arrangement Mockup -->
+        <div class="my-4 p-3 bg-white/90 rounded-2xl border-2 border-slate-900/10 space-y-1.5 font-mono text-[11px]">
+          <div class="flex justify-between text-slate-600 font-bold">
+            <span>Beam Search:</span>
+            <span id="beam-val" class="text-purple-700">5 Beams</span>
+          </div>
+          <div class="flex justify-between text-slate-600">
+            <span>Extracted Literals:</span>
+            <span id="stat-literals" class="text-amber-800 font-bold">None</span>
+          </div>
+          <div class="flex justify-between text-slate-600">
+            <span>Answer Rows:</span>
+            <span id="stat-row-count" class="text-emerald-700 font-bold">0</span>
+          </div>
+        </div>
+
+        <div class="flex justify-between items-center text-xs font-extrabold text-purple-950">
+          <span>Tier 5 Window Functions</span>
+          <span>15/15 AST Tests Passed</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ACTIVE DATABASE SAMPLE QUESTIONS BAR -->
+    <div id="sample-prompts-section" class="bg-white/90 px-5 py-3.5 rounded-3xl border border-slate-200/90 shadow-xs flex flex-wrap items-center gap-2">
+      <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 mr-1">Try on active DB:</span>
+      <div id="sample-prompts-list" class="flex flex-wrap gap-2"></div>
+    </div>
+
+    <!-- LOADING STATE INDICATOR (When query is processing) -->
+    <div id="loading-state" class="hidden bg-white p-8 rounded-[32px] shadow-bento border-2 border-blue-200 text-center space-y-3 animate-slide-up">
+      <div class="w-12 h-12 rounded-full border-4 border-blue-100 border-t-[#2B47FC] animate-spin mx-auto"></div>
+      <h4 class="text-lg font-serif font-bold text-slate-900">Decoding AST Tree & Verifying in Sandbox...</h4>
+      <p class="text-xs text-slate-400 font-mono">Beam Search Width: 5 • Relation-Aware Attention • Safe SQLite Execution</p>
+    </div>
+
+    <!-- RESULTS DISPLAY SECTION (Generated SQL Card + Answer Table Card) -->
+    <div id="results-section" class="space-y-6">
+
+      <!-- 1. GENERATED SQL CARD (Clean light editorial code card) -->
+      <div class="bg-white rounded-[32px] shadow-bento border-2 border-slate-900/10 overflow-hidden animate-slide-up">
+        
+        <!-- Code Card Top Header -->
+        <div class="px-6 py-4 bg-[#FBF9F5] border-b border-slate-200 flex items-center justify-between">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="w-3 h-3 rounded-full bg-[#2B47FC]"></span>
+            <h3 class="text-sm font-serif font-bold text-slate-900">1. Generated SQL Query</h3>
+            <span class="text-xs text-slate-400 font-mono">• ANSI SQL compliant</span>
+            <div id="live-timer-pill" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full border border-slate-200 bg-white transition">
+              <span id="live-timer-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span id="live-timer-value" class="font-mono font-bold text-[11px] text-slate-900 tabular-nums">0.00s</span>
+            </div>
+            <span id="live-latency-breakdown" class="hidden px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-mono text-slate-600"></span>
+          </div>
+          <button id="btn-copy-sql" class="px-4 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-full text-xs font-bold text-slate-700 transition flex items-center space-x-1.5 shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+            <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            <span id="copy-text">Copy Query</span>
+          </button>
+        </div>
+
+        <!-- Code Content -->
+        <div class="p-6 bg-slate-50/70 border-b border-slate-200">
+          <pre class="m-0 text-sm overflow-x-auto font-mono"><code id="sql-code" class="language-sql text-slate-900 font-bold">WITH ranked AS (
+  SELECT instructors.name, instructors.salary, departments.dept_name,
+         DENSE_RANK() OVER (PARTITION BY instructors.dept_id ORDER BY instructors.salary DESC) AS rank
+  FROM instructors
+  INNER JOIN departments ON instructors.dept_id = departments.id
+)
+SELECT name, salary, dept_name, rank
+FROM ranked
+WHERE rank <= 2</code></pre>
+        </div>
+
+        <!-- Card Footer Telemetry -->
+        <div class="px-6 py-3 bg-white flex flex-wrap items-center justify-between text-xs text-slate-500 font-medium gap-2">
+          <div class="flex items-center space-x-4">
+            <span>Inference: <strong id="footer-inf-time" class="text-slate-800 font-mono font-bold">--</strong></span>
+            <span>Execution: <strong id="footer-exec-time" class="text-slate-800 font-mono font-bold">--</strong></span>
+            <span>Rows: <strong id="footer-row-count" class="text-slate-800 font-mono font-bold">--</strong></span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span id="footer-confidence-badge" class="hidden px-2.5 py-0.5 rounded-full border font-bold text-[11px]"></span>
+            <span id="footer-engine-badge" class="text-purple-800 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200 font-bold text-[11px]">
+              Brain #1: Neural AST
+            </span>
+            <span id="footer-sandbox-badge" class="text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 font-bold text-[11px]">
+              ● Verified in Local SQLite Sandbox
+            </span>
+          </div>
+        </div>
+
+        <!-- 1-Click Follow-Up SQL Refinement Bar -->
+        <div id="refine-bar" class="hidden px-6 py-3 bg-[#FBF9F5] border-t border-slate-200 flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <input id="refine-input" type="text" placeholder="Refine this SQL (e.g. sort descending, limit 5, filter by Engineering)..." class="flex-1 min-w-[200px] px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-full focus:outline-none focus:ring-2 focus:ring-[#2B47FC] font-medium text-slate-800">
+          <button id="btn-refine-sql" type="button" class="px-4 py-2 bg-[#2B47FC] hover:bg-blue-700 text-white rounded-full text-xs font-bold transition shadow-2xs flex items-center space-x-1.5">
+            <span id="btn-refine-text">✨ Refine SQL</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ERROR ALERT BANNER (Shown when query fails or returns an error) -->
+      <div id="query-error-banner" class="hidden p-4 bg-rose-50 border-2 border-rose-200 text-rose-900 rounded-3xl text-xs font-semibold flex items-center space-x-3 shadow-bento">
+        <span class="font-extrabold">Execution Error:</span>
+        <span id="query-error-text" class="font-mono"></span>
+      </div>
+
+      <!-- 2. LIVE DATABASE ANSWER TABLE CARD -->
+      <div class="bg-white rounded-[32px] shadow-bento border-2 border-slate-900/10 overflow-hidden animate-slide-up">
+        
+        <!-- Table Top Bar -->
+        <div class="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between">
+          <div class="flex items-center space-x-3">
+            <div class="w-8 h-8 rounded-full bg-[#C7EED8] text-[#0D5A36] flex items-center justify-center font-bold text-sm">
+              ✓
+            </div>
+            <div>
+              <h3 class="text-base font-serif font-bold text-slate-900">2. Database Answer Table</h3>
+              <p class="text-[11px] text-slate-400 font-medium">Executed live on in-memory SQLite seed data</p>
+            </div>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span id="table-cap-badge" class="hidden px-2.5 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded-full text-[11px] font-bold"></span>
+            <button id="btn-toggle-chart" type="button" class="hidden px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#2B47FC] border border-blue-200 rounded-full text-xs font-bold transition">
+              📊 Show Chart
+            </button>
+            <button id="btn-export-csv" class="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-full text-xs font-bold transition flex items-center space-x-1.5 shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+              <span>Export CSV</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Auto-Chart Panel (rendered for >=2 numeric label-value rows) -->
+        <div id="auto-chart-container" class="hidden px-6 py-4 bg-[#FBF9F5] border-b border-slate-200"></div>
+
+        <!-- Table Container -->
+        <div class="overflow-x-auto max-h-96">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead id="table-head" class="bg-[#FBF9F5] text-slate-800 font-serif font-bold text-xs uppercase tracking-wider border-b border-slate-200">
+              <tr>
+                <th class="px-6 py-3.5">NAME</th>
+                <th class="px-6 py-3.5">SALARY</th>
+                <th class="px-6 py-3.5">DEPT_NAME</th>
+                <th class="px-6 py-3.5">RANK</th>
+              </tr>
+            </thead>
+            <tbody id="table-body" class="divide-y divide-slate-100 text-slate-800 font-medium font-sans">
+              <!-- Seed Rows Loaded by Default -->
+              <tr class="bg-white hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. Ada Lovelace</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$125,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">Computer Science</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">🥇 1st</span></td>
+              </tr>
+              <tr class="bg-slate-50/50 hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. Alan Turing</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$110,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">Computer Science</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-slate-200 text-slate-800 border border-slate-300">🥈 2nd</span></td>
+              </tr>
+              <tr class="bg-white hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. Leonhard Euler</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$112,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200">Mathematics</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">🥇 1st</span></td>
+              </tr>
+              <tr class="bg-slate-50/50 hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. Carl Gauss</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$105,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200">Mathematics</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-slate-200 text-slate-800 border border-slate-300">🥈 2nd</span></td>
+              </tr>
+              <tr class="bg-white hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. Marie Curie</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$130,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">Physics</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">🥇 1st</span></td>
+              </tr>
+              <tr class="bg-slate-50/50 hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. Albert Einstein</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$128,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">Physics</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-slate-200 text-slate-800 border border-slate-300">🥈 2nd</span></td>
+              </tr>
+              <tr class="bg-white hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. William Shakespeare</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$95,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200">Literature</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">🥇 1st</span></td>
+              </tr>
+              <tr class="bg-slate-50/50 hover:bg-slate-50 transition">
+                <td class="px-6 py-3 font-bold text-slate-900">Dr. Virginia Woolf</td>
+                <td class="px-6 py-3 font-mono font-bold text-emerald-700 bg-emerald-50/50 px-2 rounded">$90,000</td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200">Literature</span></td>
+                <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-slate-200 text-slate-800 border border-slate-300">🥈 2nd</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="empty-state" class="hidden p-8 text-center text-slate-400 text-xs">
+          Query executed successfully, but returned 0 rows.
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- MODAL: PREVIEW SEED DATA -->
+  <div id="modal-preview" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <h3 class="text-xl font-serif font-bold text-slate-900" id="modal-title">Database Records</h3>
+          <p class="text-xs text-slate-500 font-medium">Viewing seed rows in the active SQLite database</p>
+        </div>
+        <button id="modal-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="p-7 overflow-y-auto space-y-6 custom-scrollbar flex-1 bg-white">
+        <!-- Tables populated by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD CUSTOM DATABASE -->
+  <div id="modal-add-db" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <h3 class="text-xl font-serif font-bold text-slate-900">Add Custom Database</h3>
+          <p class="text-xs text-slate-500 font-medium">Upload SQLite files, write DDL scripts, or import CSV datasets</p>
+        </div>
+        <button id="modal-add-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Add DB Type Tabs -->
+      <div class="flex border-b border-slate-200 px-7 pt-3 space-x-3 bg-slate-50">
+        <button id="add-tab-btn-sqlite" class="px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition">
+          📁 SQLite File (.db)
+        </button>
+        <button id="add-tab-btn-sql" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          📄 SQL Script (DDL)
+        </button>
+        <button id="add-tab-btn-csv" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          📊 Upload CSV(s)
+        </button>
+      </div>
+
+      <div class="p-7 overflow-y-auto space-y-4 custom-scrollbar flex-1">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Database ID <span class="text-rose-500">*</span></label>
+            <input id="new-db-id" type="text" placeholder="e.g. inventory" class="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-medium">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Display Name</label>
+            <input id="new-db-name" type="text" placeholder="e.g. Warehouse Inventory" class="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-medium">
+          </div>
+        </div>
+
+        <div id="add-content-sqlite" class="space-y-3">
+          <label class="block text-xs font-bold text-slate-700">Select SQLite Database File (.db, .sqlite, .sqlite3)</label>
+          <input id="sqlite-file-input" type="file" accept=".db,.sqlite,.sqlite3" class="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer border-2 border-dashed border-slate-300 rounded-2xl p-4 bg-slate-50 transition">
+        </div>
+
+        <div id="add-content-sql" class="hidden space-y-3">
+          <label class="block text-xs font-bold text-slate-700">Paste SQL Schema (DDL) and Seed Data (DML):</label>
+          <textarea id="sql-script-input" rows="7" class="w-full p-3.5 text-xs font-mono bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-semibold">CREATE TABLE products (
+  id INTEGER PRIMARY KEY,
+  name TEXT,
+  category TEXT,
+  price REAL
+);
+
+INSERT INTO products VALUES (1, 'Ergonomic Chair', 'Furniture', 199.99);
+INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea>
+        </div>
+
+        <div id="add-content-csv" class="hidden space-y-3">
+          <label class="block text-xs font-bold text-slate-700">Upload CSV File(s) (Each file becomes a table)</label>
+          <input id="csv-files-input" type="file" accept=".csv" multiple class="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer border-2 border-dashed border-slate-300 rounded-2xl p-4 bg-slate-50 transition">
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700">Optional Column / Unit Glossary Notes <span class="text-slate-400 font-normal">(1 note per line)</span></label>
+          <textarea id="new-db-notes" rows="2" placeholder="e.g. orders.revenue: stored in USD thousands&#10;users.status: 1=active, 0=suspended" class="w-full p-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+        </div>
+
+        <div id="add-db-error" class="hidden p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-medium"></div>
+      </div>
+
+      <div class="px-7 py-4 bg-slate-50 border-t border-slate-200 flex justify-end space-x-2.5">
+        <button id="btn-cancel-add-db" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/50 rounded-full transition">
+          Cancel
+        </button>
+        <button id="btn-submit-add-db" class="px-6 py-2.5 text-xs font-extrabold text-white bg-black hover:bg-slate-900 rounded-full transition shadow-md">
+          <span>Create & Add Database</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CUSTOMIZE DATABASE (Built-in or Custom) -->
+  <div id="modal-customize-db" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      
+      <!-- Modal Header -->
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <div class="flex items-center space-x-2.5">
+            <h3 class="text-xl font-serif font-bold text-slate-900">Customize Database: <span id="cust-modal-db-title" class="text-[#2B47FC]">University</span></h3>
+            <span id="cust-modal-status-badge" class="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-700 border border-slate-300">Built-in (Default)</span>
+          </div>
+          <p class="text-xs text-slate-500 font-medium mt-0.5">Add tables, alter schemas, insert records, or upload CSV tables into this database</p>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button id="btn-cust-reset-top" class="hidden px-3 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 rounded-full text-xs font-bold transition flex items-center space-x-1 shadow-2xs">
+            <span>↺ Factory Reset</span>
+          </button>
+          <button id="modal-cust-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabs Navigation -->
+      <div class="flex border-b border-slate-200 px-7 pt-3 space-x-3 bg-slate-50">
+        <button id="cust-tab-btn-sql" class="px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition">
+          📄 Execute SQL / DDL
+        </button>
+        <button id="cust-tab-btn-csv" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          📊 Add CSV Table
+        </button>
+        <button id="cust-tab-btn-ddl" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          🔍 View Current DDL
+        </button>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div class="p-7 overflow-y-auto space-y-4 custom-scrollbar flex-1 bg-white">
+        
+        <!-- Alerts -->
+        <div id="cust-alert-success" class="hidden p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs font-semibold flex items-center justify-between">
+          <span id="cust-alert-success-text">Database updated successfully.</span>
+          <button onclick="document.getElementById('cust-alert-success').classList.add('hidden')" class="text-emerald-700 hover:text-emerald-900 font-bold ml-2">✕</button>
+        </div>
+        <div id="cust-alert-error" class="hidden p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-900 text-xs font-semibold flex items-center justify-between">
+          <span id="cust-alert-error-text">An error occurred.</span>
+          <button onclick="document.getElementById('cust-alert-error').classList.add('hidden')" class="text-rose-700 hover:text-rose-900 font-bold ml-2">✕</button>
+        </div>
+
+        <!-- 1. SQL / DDL Tab -->
+        <div id="cust-content-sql" class="space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-bold text-slate-700">SQL DDL & DML Script:</label>
+            <div class="flex items-center space-x-1.5 text-[11px]">
+              <span class="text-slate-400 font-medium">Quick Snippets:</span>
+              <button type="button" onclick="insertSqlSnippet('add_table')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">+ Table</button>
+              <button type="button" onclick="insertSqlSnippet('add_col')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">+ Column</button>
+              <button type="button" onclick="insertSqlSnippet('insert_row')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">+ Insert</button>
+              <button type="button" onclick="insertSqlSnippet('update_row')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-bold transition">Update</button>
+            </div>
+          </div>
+          <textarea id="cust-sql-input" rows="8" class="w-full p-4 text-xs font-mono bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-bold" placeholder="-- Enter SQL statements (CREATE TABLE, ALTER TABLE, INSERT, UPDATE, etc.)&#10;CREATE TABLE projects (&#10;  id INTEGER PRIMARY KEY,&#10;  name TEXT,&#10;  budget REAL&#10;);"></textarea>
+          <p class="text-[11px] text-slate-400 font-medium">Changes immediately persist to disk and the neural grammar engine will automatically recognize new tables and columns.</p>
+        </div>
+
+        <!-- 2. Add CSV Table Tab -->
+        <div id="cust-content-csv" class="hidden space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Select CSV file(s) to add into this database:</label>
+            <p class="text-[11px] text-slate-400 mb-3">Each uploaded CSV file creates a new table matching its filename (or replaces it if already present).</p>
+            <input id="cust-csv-input" type="file" accept=".csv" multiple class="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer border-2 border-dashed border-slate-300 rounded-2xl p-4 bg-slate-50 transition">
+          </div>
+        </div>
+
+        <!-- 3. Current DDL Tab -->
+        <div id="cust-content-ddl" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700">Database Schema (CREATE TABLE Statements):</span>
+            <button id="btn-copy-ddl" class="px-3 py-1 bg-white hover:bg-slate-50 border border-slate-300 rounded-full text-xs font-bold text-slate-700 transition flex items-center space-x-1 shadow-2xs">
+              <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+              <span id="copy-ddl-text">Copy DDL</span>
+            </button>
+          </div>
+          <div class="p-4 bg-slate-50/80 rounded-2xl border border-slate-200 max-h-72 overflow-y-auto">
+            <pre class="m-0 text-xs font-mono"><code id="cust-ddl-code" class="language-sql text-slate-900 font-bold">-- Loading DDL...</code></pre>
+          </div>
+          <div class="pt-2 space-y-2 border-t border-slate-200">
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-bold text-slate-700">Custom Column Glossary Notes (1 per line):</label>
+              <button id="btn-save-cust-notes" type="button" class="px-3.5 py-1 bg-[#2B47FC] hover:bg-blue-700 text-white rounded-full text-xs font-bold transition">
+                Save Notes
+              </button>
+            </div>
+            <textarea id="cust-notes-input" rows="3" placeholder="e.g. table.col: unit/NULL explanation injected into SQL prompt" class="w-full p-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-7 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <div>
+          <button id="btn-cust-reset-bottom" class="hidden px-4 py-2 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-full transition shadow-2xs">
+            ↺ Reset to Factory Default
+          </button>
+        </div>
+        <div class="flex items-center space-x-2.5">
+          <button id="btn-cancel-cust-db" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/50 rounded-full transition">
+            Close
+          </button>
+          <button id="btn-submit-cust-sql" class="px-6 py-2.5 text-xs font-extrabold text-white bg-black hover:bg-slate-900 rounded-full transition shadow-md flex items-center space-x-2">
+            <span id="btn-submit-cust-text">Apply SQL Changes</span>
+          </button>
+          <button id="btn-submit-cust-csv" class="hidden px-6 py-2.5 text-xs font-extrabold text-white bg-black hover:bg-slate-900 rounded-full transition shadow-md flex items-center space-x-2">
+            <span id="btn-submit-csv-text">Import CSV Tables</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- MODAL: CUSTOM SQL CONSOLE -->
+  <div id="modal-sql-console" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <h3 class="text-xl font-serif font-bold text-slate-900">Custom SQL Console</h3>
+          <p class="text-xs text-slate-500 font-medium">Execute raw SQL commands directly on the active sandbox</p>
+        </div>
+        <button id="modal-sql-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-6 space-y-4 overflow-y-auto flex-1">
+        <textarea id="custom-sql-input" rows="4" class="w-full p-4 bg-slate-50 border border-slate-200 text-slate-900 font-mono text-xs rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-bold">SELECT instructors.name, instructors.salary, departments.dept_name FROM instructors JOIN departments ON instructors.dept_id = departments.id ORDER BY instructors.salary DESC LIMIT 5;</textarea>
+        <div class="flex justify-end">
+          <button id="btn-run-custom" class="px-6 py-2.5 bg-black hover:bg-slate-900 text-white rounded-full text-xs font-bold transition flex items-center space-x-2">
+            <span>Execute SQL</span>
+            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+          </button>
+        </div>
+        <div id="custom-results-container" class="hidden rounded-2xl border border-slate-200 overflow-hidden">
+          <div class="px-4 py-2 bg-slate-100 border-b border-slate-200 text-xs font-mono font-bold text-slate-700" id="custom-meta">0 rows</div>
+          <div class="overflow-x-auto max-h-60">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead id="custom-table-head" class="bg-slate-50 font-bold border-b border-slate-200"></thead>
+              <tbody id="custom-table-body" class="divide-y divide-slate-100 font-mono"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- JAVASCRIPT APPLICATION LOGIC -->
+  <script>
+    let allSchemas = {};
+    let activeDb = 'university';
+    let currentAddType = 'sqlite';
+    let lastQueryData = null;
+
+    // DOM Elements
+    const dbSelect = document.getElementById('db-select');
+    const activeDbBadge = document.getElementById('active-db-badge');
+    const queryInput = document.getElementById('query-input');
+    const btnSubmit = document.getElementById('btn-submit');
+    const btnSubmitText = document.getElementById('btn-submit-text');
+    const btnClearQuery = document.getElementById('btn-clear-query');
+    const beamVal = document.getElementById('beam-val');
+    const tableCount = document.getElementById('table-count');
+    const loadingState = document.getElementById('loading-state');
+    const resultsSection = document.getElementById('results-section');
+    const sqlCode = document.getElementById('sql-code');
+    const btnCopySql = document.getElementById('btn-copy-sql');
+    const copyText = document.getElementById('copy-text');
+    const tableHead = document.getElementById('table-head');
+    const tableBody = document.getElementById('table-body');
+    const emptyState = document.getElementById('empty-state');
+    const statInfTime = document.getElementById('stat-inf-time');
+    const statRowCount = document.getElementById('stat-row-count');
+    const statLiterals = document.getElementById('stat-literals');
+    const badgeEg = document.getElementById('badge-eg');
+    const btnExportCsv = document.getElementById('btn-export-csv');
+
+    // Modals
+    const btnOpenPreview = document.getElementById('btn-open-preview');
+    const modalPreview = document.getElementById('modal-preview');
+    const modalClose = document.getElementById('modal-close');
+    const modalBody = document.getElementById('modal-body');
+    const modalTitle = document.getElementById('modal-title');
+
+    const btnOpenAddDb = document.getElementById('btn-open-add-db');
+    const btnQuickAdd = document.getElementById('btn-quick-add');
+    const modalAddDb = document.getElementById('modal-add-db');
+    const modalAddClose = document.getElementById('modal-add-close');
+    const btnCancelAddDb = document.getElementById('btn-cancel-add-db');
+    const btnSubmitAddDb = document.getElementById('btn-submit-add-db');
+    const addDbError = document.getElementById('add-db-error');
+
+    const btnToggleSqlConsole = document.getElementById('btn-toggle-sql-console');
+    const modalSqlConsole = document.getElementById('modal-sql-console');
+    const modalSqlClose = document.getElementById('modal-sql-close');
+
+    // Add DB Modal Tabs
+    const addTabBtnSqlite = document.getElementById('add-tab-btn-sqlite');
+    const addTabBtnSql = document.getElementById('add-tab-btn-sql');
+    const addTabBtnCsv = document.getElementById('add-tab-btn-csv');
+    const addContentSqlite = document.getElementById('add-content-sqlite');
+    const addContentSql = document.getElementById('add-content-sql');
+    const addContentCsv = document.getElementById('add-content-csv');
+
+    // Customize DB Modal Elements
+    const btnOpenCustomize = document.getElementById('btn-open-customize');
+    const btnQuickCustomize = document.getElementById('btn-quick-customize');
+    const modalCustomizeDb = document.getElementById('modal-customize-db');
+    const modalCustClose = document.getElementById('modal-cust-close');
+    const btnCancelCustDb = document.getElementById('btn-cancel-cust-db');
+    const custModalDbTitle = document.getElementById('cust-modal-db-title');
+    const custModalStatusBadge = document.getElementById('cust-modal-status-badge');
+    const btnCustResetTop = document.getElementById('btn-cust-reset-top');
+    const btnCustResetBottom = document.getElementById('btn-cust-reset-bottom');
+
+    const custTabBtnSql = document.getElementById('cust-tab-btn-sql');
+    const custTabBtnCsv = document.getElementById('cust-tab-btn-csv');
+    const custTabBtnDdl = document.getElementById('cust-tab-btn-ddl');
+    const custContentSql = document.getElementById('cust-content-sql');
+    const custContentCsv = document.getElementById('cust-content-csv');
+    const custContentDdl = document.getElementById('cust-content-ddl');
+
+    const btnSubmitCustSql = document.getElementById('btn-submit-cust-sql');
+    const btnSubmitCustCsv = document.getElementById('btn-submit-cust-csv');
+    const btnSubmitCustText = document.getElementById('btn-submit-cust-text');
+    const btnSubmitCsvText = document.getElementById('btn-submit-csv-text');
+
+    const custAlertSuccess = document.getElementById('cust-alert-success');
+    const custAlertSuccessText = document.getElementById('cust-alert-success-text');
+    const custAlertError = document.getElementById('cust-alert-error');
+    const custAlertErrorText = document.getElementById('cust-alert-error-text');
+
+    const btnCopyDdl = document.getElementById('btn-copy-ddl');
+    const copyDdlText = document.getElementById('copy-ddl-text');
+    const custDdlCode = document.getElementById('cust-ddl-code');
+    const custSqlInput = document.getElementById('cust-sql-input');
+    const custCsvInput = document.getElementById('cust-csv-input');
+
+    let currentCustTab = 'sql';
+
+    async function init() {
+      // Clear input
+      btnClearQuery.addEventListener('click', () => {
+        queryInput.value = '';
+        queryInput.focus();
+      });
+
+      // DB Select change
+      dbSelect.addEventListener('change', (e) => {
+        activeDb = e.target.value;
+        onActiveDbChanged();
+      });
+
+      // Copy SQL
+      btnCopySql.addEventListener('click', () => {
+        navigator.clipboard.writeText(sqlCode.innerText);
+        copyText.innerText = 'Copied!';
+        setTimeout(() => copyText.innerText = 'Copy Query', 2000);
+      });
+
+      // Export CSV & Chart Toggle & Refine SQL
+      btnExportCsv.addEventListener('click', exportTableToCsv);
+      const btnToggleChart = document.getElementById('btn-toggle-chart');
+      if (btnToggleChart) {
+        btnToggleChart.addEventListener('click', () => {
+          const chartBox = document.getElementById('auto-chart-container');
+          if (!chartBox) return;
+          const hiddenNow = chartBox.classList.toggle('hidden');
+          btnToggleChart.innerText = hiddenNow ? '📊 Show Chart' : '📊 Hide Chart';
+        });
+      }
+      const btnRefineSql = document.getElementById('btn-refine-sql');
+      const refineInput = document.getElementById('refine-input');
+      if (btnRefineSql) btnRefineSql.addEventListener('click', submitRefinement);
+      if (refineInput) {
+        refineInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submitRefinement();
+        });
+      }
+      const btnSaveNotes = document.getElementById('btn-save-cust-notes');
+      if (btnSaveNotes) btnSaveNotes.addEventListener('click', handleSaveCustomNotes);
+
+      // Query submit
+      btnSubmit.addEventListener('click', submitQuery);
+      queryInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitQuery();
+      });
+
+      // Modals triggers
+      btnOpenPreview.addEventListener('click', openSeedDataModal);
+      modalClose.addEventListener('click', () => modalPreview.classList.add('hidden'));
+
+      btnOpenCustomize.addEventListener('click', openCustomizeDbModal);
+      btnQuickCustomize.addEventListener('click', openCustomizeDbModal);
+      modalCustClose.addEventListener('click', closeCustomizeDbModal);
+      btnCancelCustDb.addEventListener('click', closeCustomizeDbModal);
+      btnCustResetTop.addEventListener('click', handleCustReset);
+      btnCustResetBottom.addEventListener('click', handleCustReset);
+
+      custTabBtnSql.addEventListener('click', () => switchCustDbTab('sql'));
+      custTabBtnCsv.addEventListener('click', () => switchCustDbTab('csv'));
+      custTabBtnDdl.addEventListener('click', () => switchCustDbTab('ddl'));
+      btnSubmitCustSql.addEventListener('click', handleCustSqlExecute);
+      btnSubmitCustCsv.addEventListener('click', handleCustCsvUpload);
+      btnCopyDdl.addEventListener('click', copyDatabaseDdl);
+
+      btnOpenAddDb.addEventListener('click', openAddDbModal);
+      btnQuickAdd.addEventListener('click', openAddDbModal);
+      document.getElementById('btn-delete-custom-db').addEventListener('click', handleDeleteActiveCustomDb);
+      modalAddClose.addEventListener('click', () => modalAddDb.classList.add('hidden'));
+      btnCancelAddDb.addEventListener('click', () => modalAddDb.classList.add('hidden'));
+
+      btnToggleSqlConsole.addEventListener('click', () => modalSqlConsole.classList.remove('hidden'));
+      modalSqlClose.addEventListener('click', () => modalSqlConsole.classList.add('hidden'));
+
+      // Custom SQL Run inside Modal
+      document.getElementById('btn-run-custom').addEventListener('click', runCustomSql);
+
+      // Add DB Modal Tab switching
+      addTabBtnSqlite.addEventListener('click', () => switchAddDbTab('sqlite'));
+      addTabBtnSql.addEventListener('click', () => switchAddDbTab('sql'));
+      addTabBtnCsv.addEventListener('click', () => switchAddDbTab('csv'));
+
+      // Submit Add DB
+      btnSubmitAddDb.addEventListener('click', handleCreateDatabase);
+
+      // Close modal on backdrop click
+      window.addEventListener('click', (e) => {
+        if (e.target === modalPreview) modalPreview.classList.add('hidden');
+        if (e.target === modalCustomizeDb) closeCustomizeDbModal();
+        if (e.target === modalAddDb) modalAddDb.classList.add('hidden');
+        if (e.target === modalSqlConsole) modalSqlConsole.classList.add('hidden');
+      });
+
+      await Promise.all([fetchSchemas(), fetchHealthStatus()]);
+    }
+
+    async function fetchHealthStatus() {
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) return;
+        const data = await res.json();
+        const engBadge = document.getElementById('badge-engine-status');
+        const modeBadge = document.getElementById('badge-brain-mode');
+        if (engBadge) {
+          engBadge.innerText = data.public_mode ? '● Public Sandbox' : '● 100% Local Engine';
+        }
+        if (modeBadge) {
+          if (data.mode === 'brain1_lite') {
+            modeBadge.innerText = 'Brain #1 Lite';
+            modeBadge.className = 'inline-flex items-center px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded-full';
+          } else {
+            modeBadge.innerText = data.llm_helper && data.llm_helper.ready ? 'Dual-Brain Ready' : 'Dual-Brain (Local)';
+            modeBadge.className = 'inline-flex items-center px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 rounded-full';
+          }
+        }
+      } catch (e) {
+        console.error('Failed to fetch health status:', e);
+      }
+    }
+
+    function openAddDbModal() {
+      addDbError.classList.add('hidden');
+      modalAddDb.classList.remove('hidden');
+    }
+
+    function switchAddDbTab(type) {
+      currentAddType = type;
+      addDbError.classList.add('hidden');
+
+      const tabs = [
+        { id: 'sqlite', btn: addTabBtnSqlite, content: addContentSqlite },
+        { id: 'sql', btn: addTabBtnSql, content: addContentSql },
+        { id: 'csv', btn: addTabBtnCsv, content: addContentCsv }
+      ];
+
+      tabs.forEach(t => {
+        if (t.id === type) {
+          t.btn.className = "px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition";
+          t.content.classList.remove('hidden');
+        } else {
+          t.btn.className = "px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition";
+          t.content.classList.add('hidden');
+        }
+      });
+    }
+
+    async function handleCreateDatabase() {
+      const dbId = document.getElementById('new-db-id').value.trim();
+      const displayName = document.getElementById('new-db-name').value.trim();
+      const rawNotes = (document.getElementById('new-db-notes')?.value || '').trim();
+      const notesList = rawNotes ? rawNotes.split('\n').map(s => s.trim()).filter(Boolean) : [];
+
+      if (!dbId) {
+        showAddDbError('Please provide a unique Database ID.');
+        return;
+      }
+
+      btnSubmitAddDb.disabled = true;
+      btnSubmitAddDb.innerText = 'Creating Database...';
+      addDbError.classList.add('hidden');
+
+      try {
+        let res;
+        if (currentAddType === 'sqlite') {
+          const fileInput = document.getElementById('sqlite-file-input');
+          if (!fileInput.files || fileInput.files.length === 0) {
+            throw new Error('Please select an SQLite database file (.db or .sqlite).');
+          }
+          const formData = new FormData();
+          formData.append('file', fileInput.files[0]);
+          formData.append('db_id', dbId);
+          if (displayName) formData.append('display_name', displayName);
+          if (rawNotes) formData.append('column_notes', rawNotes);
+
+          res = await fetch('/api/database/upload-sqlite', {
+            method: 'POST',
+            body: formData
+          });
+        } else if (currentAddType === 'sql') {
+          const sqlScript = document.getElementById('sql-script-input').value.trim();
+          if (!sqlScript) {
+            throw new Error('SQL script cannot be empty.');
+          }
+          res = await fetch('/api/database/create-sql', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              db_id: dbId,
+              display_name: displayName || null,
+              sql_script: sqlScript,
+              column_notes: notesList.length ? notesList : null
+            })
+          });
+        } else if (currentAddType === 'csv') {
+          const csvInput = document.getElementById('csv-files-input');
+          if (!csvInput.files || csvInput.files.length === 0) {
+            throw new Error('Please select at least one CSV file.');
+          }
+          const formData = new FormData();
+          for (let i = 0; i < csvInput.files.length; i++) {
+            formData.append('files', csvInput.files[i]);
+          }
+          formData.append('db_id', dbId);
+          if (displayName) formData.append('display_name', displayName);
+          if (rawNotes) formData.append('column_notes', rawNotes);
+
+          res = await fetch('/api/database/upload-csv', {
+            method: 'POST',
+            body: formData
+          });
+        }
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || 'Failed to create database.');
+        }
+
+        modalAddDb.classList.add('hidden');
+        document.getElementById('new-db-id').value = '';
+        document.getElementById('new-db-name').value = '';
+        const newNotesEl = document.getElementById('new-db-notes');
+        if (newNotesEl) newNotesEl.value = '';
+
+        await fetchSchemas();
+        const createdKey = dbId.toLowerCase().trim().replace(/[\s-]+/g, '_');
+        if (allSchemas[createdKey]) {
+          activeDb = createdKey;
+          dbSelect.value = activeDb;
+          onActiveDbChanged();
+        }
+      } catch (err) {
+        showAddDbError(err.message);
+      } finally {
+        btnSubmitAddDb.disabled = false;
+        btnSubmitAddDb.innerText = 'Create & Add Database';
+      }
+    }
+
+    function showAddDbError(msg) {
+      addDbError.innerText = msg;
+      addDbError.classList.remove('hidden');
+    }
+
+    function openCustomizeDbModal() {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      const dbInfo = allSchemas[targetDb] || {};
+      custModalDbTitle.innerText = dbInfo.display_name || targetDb.toUpperCase();
+
+      if (dbInfo.is_customized_builtin) {
+        custModalStatusBadge.className = "px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-900 border border-amber-300";
+        custModalStatusBadge.innerText = "Customized Built-in";
+        btnCustResetTop.classList.remove('hidden');
+        btnCustResetBottom.classList.remove('hidden');
+      } else if (dbInfo.is_custom) {
+        custModalStatusBadge.className = "px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-purple-100 text-purple-900 border border-purple-300";
+        custModalStatusBadge.innerText = "Custom Database";
+        btnCustResetTop.classList.add('hidden');
+        btnCustResetBottom.classList.add('hidden');
+      } else {
+        custModalStatusBadge.className = "px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-700 border border-slate-300";
+        custModalStatusBadge.innerText = "Built-in (Default)";
+        btnCustResetTop.classList.add('hidden');
+        btnCustResetBottom.classList.add('hidden');
+      }
+
+      custAlertSuccess.classList.add('hidden');
+      custAlertError.classList.add('hidden');
+      const notesInput = document.getElementById('cust-notes-input');
+      if (notesInput) notesInput.value = (dbInfo.column_notes || []).join('\n');
+      switchCustDbTab('sql');
+
+      if (!custSqlInput.value.trim()) {
+        insertSqlSnippet('add_table');
+      }
+
+      modalCustomizeDb.classList.remove('hidden');
+    }
+
+    function closeCustomizeDbModal() {
+      modalCustomizeDb.classList.add('hidden');
+    }
+
+    function switchCustDbTab(tab) {
+      currentCustTab = tab;
+      custAlertSuccess.classList.add('hidden');
+      custAlertError.classList.add('hidden');
+
+      const tabs = [
+        { id: 'sql', btn: custTabBtnSql, content: custContentSql },
+        { id: 'csv', btn: custTabBtnCsv, content: custContentCsv },
+        { id: 'ddl', btn: custTabBtnDdl, content: custContentDdl }
+      ];
+
+      tabs.forEach(t => {
+        if (t.id === tab) {
+          t.btn.className = "px-4 py-2 text-xs font-bold border-b-2 border-[#2B47FC] text-[#2B47FC] transition";
+          t.content.classList.remove('hidden');
+        } else {
+          t.btn.className = "px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition";
+          t.content.classList.add('hidden');
+        }
+      });
+
+      if (tab === 'sql') {
+        btnSubmitCustSql.classList.remove('hidden');
+        btnSubmitCustCsv.classList.add('hidden');
+      } else if (tab === 'csv') {
+        btnSubmitCustSql.classList.add('hidden');
+        btnSubmitCustCsv.classList.remove('hidden');
+      } else if (tab === 'ddl') {
+        btnSubmitCustSql.classList.add('hidden');
+        btnSubmitCustCsv.classList.add('hidden');
+        loadDatabaseDdl();
+      }
+    }
+
+    function insertSqlSnippet(type) {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      const dbInfo = allSchemas[targetDb] || {};
+      const tables = Object.keys(dbInfo.tables || {});
+      const firstTbl = tables.length > 0 ? tables[0] : 'records';
+
+      let snippet = '';
+      if (type === 'add_table') {
+        snippet = `-- Create a new table in '${targetDb}'
+CREATE TABLE projects (
+  id INTEGER PRIMARY KEY,
+  name TEXT,
+  budget REAL
+);
+
+INSERT INTO projects VALUES (1, 'Neural Search', 50000.0);
+INSERT INTO projects VALUES (2, 'AST Compiler', 85000.0);`;
+      } else if (type === 'add_col') {
+        snippet = `-- Add a new column to existing table '${firstTbl}'
+ALTER TABLE ${firstTbl} ADD COLUMN priority_level TEXT DEFAULT 'Normal';`;
+      } else if (type === 'insert_row') {
+        const tblCols = (dbInfo.tables && dbInfo.tables[firstTbl]) ? dbInfo.tables[firstTbl] : [];
+        if (tblCols.length > 0) {
+          const colList = tblCols.map(c => c.name).join(', ');
+          const valList = tblCols.map((c, idx) => {
+            const t = (c.type || '').toUpperCase();
+            if (idx === 0 && t.includes('INT')) return '999';
+            if (t.includes('INT')) return '1';
+            if (t.includes('DEC') || t.includes('FLOAT') || t.includes('REAL')) return '1000.0';
+            if (t.includes('DATE')) return "'2025-01-15'";
+            if (t.includes('BOOL')) return '1';
+            return `'Sample ${c.name}'`;
+          }).join(', ');
+          snippet = `-- Insert record into '${firstTbl}'\nINSERT INTO ${firstTbl} (${colList})\nVALUES (${valList});`;
+        } else {
+          snippet = `-- Insert record into '${firstTbl}'\nINSERT INTO ${firstTbl} VALUES (999, 'Example Value');`;
+        }
+      } else if (type === 'update_row') {
+        snippet = `-- Update records in '${firstTbl}'
+UPDATE ${firstTbl} 
+SET priority_level = 'High'
+WHERE id = 1;`;
+      }
+
+      custSqlInput.value = snippet;
+      custSqlInput.focus();
+    }
+
+    async function handleCustSqlExecute() {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      const sql = custSqlInput.value.trim();
+      if (!sql) {
+        showCustError('SQL script cannot be empty.');
+        return;
+      }
+
+      btnSubmitCustSql.disabled = true;
+      btnSubmitCustText.innerText = 'Applying Changes...';
+      custAlertSuccess.classList.add('hidden');
+      custAlertError.classList.add('hidden');
+
+      try {
+        const res = await fetch(`/api/database/${targetDb}/customize-sql`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sql: sql })
+        });
+        const data = await res.json();
+        if (!res.ok || data.success === false) {
+          throw new Error(data.detail || data.error || 'Failed to execute SQL.');
+        }
+
+        showCustSuccess(`Database '${targetDb}' successfully updated and persisted!`);
+        await fetchSchemas();
+        openCustomizeDbModal(); // Refresh modal header badges & status
+      } catch (err) {
+        showCustError(err.message);
+      } finally {
+        btnSubmitCustSql.disabled = false;
+        btnSubmitCustText.innerText = 'Apply SQL Changes';
+      }
+    }
+
+    async function handleCustCsvUpload() {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      const files = custCsvInput.files;
+      if (!files || files.length === 0) {
+        showCustError('Please select at least one CSV file to upload.');
+        return;
+      }
+
+      btnSubmitCustCsv.disabled = true;
+      btnSubmitCsvText.innerText = 'Importing CSVs...';
+      custAlertSuccess.classList.add('hidden');
+      custAlertError.classList.add('hidden');
+
+      try {
+        const formData = new FormData();
+        for (let i = 0; i < files.length; i++) {
+          formData.append('files', files[i]);
+        }
+
+        const res = await fetch(`/api/database/${targetDb}/add-csv`, {
+          method: 'POST',
+          body: formData
+        });
+        const data = await res.json();
+        if (!res.ok || data.success === false) {
+          throw new Error(data.detail || 'Failed to import CSV.');
+        }
+
+        showCustSuccess(`Imported CSV table(s) into '${targetDb}' successfully!`);
+        custCsvInput.value = '';
+        await fetchSchemas();
+        openCustomizeDbModal();
+      } catch (err) {
+        showCustError(err.message);
+      } finally {
+        btnSubmitCustCsv.disabled = false;
+        btnSubmitCsvText.innerText = 'Import CSV Tables';
+      }
+    }
+
+    async function handleCustReset() {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      const confirmed = confirm(`Are you sure you want to revert '${targetDb}' to factory defaults? All custom tables, columns, and records will be discarded.`);
+      if (!confirmed) return;
+
+      try {
+        const res = await fetch(`/api/database/${targetDb}/reset`, {
+          method: 'POST'
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || 'Reset failed.');
+        }
+
+        showCustSuccess(data.message);
+        await fetchSchemas();
+        openCustomizeDbModal();
+        if (currentCustTab === 'ddl') {
+          loadDatabaseDdl();
+        }
+      } catch (err) {
+        showCustError(err.message);
+      }
+    }
+
+    async function loadDatabaseDdl() {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      custDdlCode.innerText = '-- Loading schema DDL...';
+      try {
+        const res = await fetch(`/api/database/${targetDb}/ddl`);
+        const data = await res.json();
+        if (data.success) {
+          custDdlCode.innerText = data.ddl || '-- No tables found';
+        } else {
+          custDdlCode.innerText = '-- Failed to load DDL';
+        }
+        if (window.hljs) hljs.highlightElement(custDdlCode);
+      } catch (e) {
+        custDdlCode.innerText = '-- Error loading DDL: ' + e;
+      }
+    }
+
+    async function handleDeleteActiveCustomDb() {
+      const targetDb = activeDb;
+      const current = allSchemas[targetDb];
+      if (!current || !current.is_custom) return;
+      if (!confirm(`Delete custom database '${targetDb}' permanently?`)) return;
+      try {
+        const res = await fetch(`/api/database/${encodeURIComponent(targetDb)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Delete failed.');
+        activeDb = 'university';
+        await fetchSchemas();
+      } catch (e) {
+        alert('Failed to delete custom database: ' + e.message);
+      }
+    }
+
+    function copyDatabaseDdl() {
+      navigator.clipboard.writeText(custDdlCode.innerText);
+      copyDdlText.innerText = 'Copied!';
+      setTimeout(() => copyDdlText.innerText = 'Copy DDL', 2000);
+    }
+
+    function showCustSuccess(msg) {
+      custAlertSuccessText.innerText = msg;
+      custAlertSuccess.classList.remove('hidden');
+      custAlertError.classList.add('hidden');
+    }
+
+    function showCustError(msg) {
+      custAlertErrorText.innerText = msg;
+      custAlertError.classList.remove('hidden');
+      custAlertSuccess.classList.add('hidden');
+    }
+
+    function onActiveDbChanged() {
+      const current = allSchemas[activeDb];
+      const btnDeleteCustom = document.getElementById('btn-delete-custom-db');
+      const samplesList = document.getElementById('sample-prompts-list');
+      if (current) {
+        let tag = '';
+        if (current.is_customized_builtin) tag = ' (CUSTOMIZED)';
+        activeDbBadge.innerText = (current.display_name || activeDb).toUpperCase() + tag;
+        if (current.tables) {
+          tableCount.innerText = `${Object.keys(current.tables).length} tables`;
+        }
+        if (btnDeleteCustom) {
+          btnDeleteCustom.classList.toggle('hidden', !current.is_custom);
+        }
+      } else {
+        activeDbBadge.innerText = activeDb === 'auto' ? 'AUTO-DETECT DB' : (activeDb.toUpperCase() + ' DB');
+        if (activeDb === 'auto') {
+          tableCount.innerText = `${Object.keys(allSchemas).length} schemas (Auto)`;
+        }
+        if (btnDeleteCustom) btnDeleteCustom.classList.add('hidden');
+      }
+
+      if (samplesList) {
+        const prompts = (current && current.sample_questions && current.sample_questions.length > 0)
+          ? current.sample_questions.slice(0, 6)
+          : [
+              'Find all employees with salary > 80000',
+              'Top 1 highest box_office movie in each genre',
+              'Find airlines not from USA and not from Canada',
+              'Show each team_name and total points'
+            ];
+        samplesList.innerHTML = prompts.map((p, idx) => `
+          <button type="button" data-prompt-idx="${idx}"
+            class="sample-chip px-3 py-1.5 bg-[#FBF9F5] hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-full text-xs font-semibold text-slate-700 hover:text-blue-800 transition cursor-pointer">
+            ${escapeHtml(p)}
+          </button>
+        `).join('');
+        samplesList.querySelectorAll('.sample-chip').forEach((btn, i) => {
+          btn.addEventListener('click', () => fillAndRunPrompt(prompts[i]));
+        });
+      }
+    }
+
+    async function fetchSchemas() {
+      try {
+        const res = await fetch('/api/schemas');
+        allSchemas = await res.json();
+        renderDbSelect();
+        onActiveDbChanged();
+      } catch (e) {
+        console.error('Failed to fetch schemas:', e);
+      }
+    }
+
+    function renderDbSelect() {
+      const keys = Object.keys(allSchemas);
+      const builtinKeys = keys.filter(k => !allSchemas[k].is_custom);
+      const customKeys = keys.filter(k => allSchemas[k].is_custom);
+
+      let html = `<option value="auto" ${activeDb === 'auto' ? 'selected' : ''}>Auto-Detect (Smart)</option>`;
+      if (builtinKeys.length > 0) {
+        html += `<optgroup label="Built-in Databases">`;
+        html += builtinKeys.map(k => `
+          <option value="${escapeHtml(k)}" ${k === activeDb ? 'selected' : ''}>${escapeHtml(allSchemas[k].display_name)}</option>
+        `).join('');
+        html += `</optgroup>`;
+      }
+
+      if (customKeys.length > 0) {
+        html += `<optgroup label="Custom Databases">`;
+        html += customKeys.map(k => `
+          <option value="${escapeHtml(k)}" ${k === activeDb ? 'selected' : ''}>${escapeHtml(allSchemas[k].display_name)}</option>
+        `).join('');
+        html += `</optgroup>`;
+      }
+
+      dbSelect.innerHTML = html;
+      if (activeDb !== 'auto' && !allSchemas[activeDb] && keys.length > 0) {
+        activeDb = 'university';
+        dbSelect.value = activeDb;
+      }
+    }
+
+    function fillAndRunPrompt(promptText) {
+      queryInput.value = promptText;
+      submitQuery();
+    }
+
+    let liveTimerRaf = null;
+    let liveTimerStart = 0;
+
+    function formatTimerDuration(ms) {
+      if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`;
+      return `${(ms / 1000).toFixed(2)}s`;
+    }
+
+    function startLiveQueryTimer() {
+      if (liveTimerRaf !== null) {
+        cancelAnimationFrame(liveTimerRaf);
+        liveTimerRaf = null;
+      }
+      const timerEl = document.getElementById('live-timer-value');
+      const pillEl = document.getElementById('live-timer-pill');
+      const dotEl = document.getElementById('live-timer-dot');
+      if (!timerEl) return;
+      liveTimerStart = performance.now();
+      if (pillEl) {
+        pillEl.classList.remove('border-slate-200', 'bg-white');
+        pillEl.classList.add('border-blue-400', 'bg-blue-50/80');
+      }
+      if (dotEl) {
+        dotEl.classList.remove('bg-emerald-500', 'bg-rose-500');
+        dotEl.classList.add('bg-[#2B47FC]', 'animate-ping');
+      }
+      const tick = () => {
+        const elapsed = performance.now() - liveTimerStart;
+        timerEl.textContent = `${(elapsed / 1000).toFixed(2)}s`;
+        liveTimerRaf = requestAnimationFrame(tick);
+      };
+      liveTimerRaf = requestAnimationFrame(tick);
+    }
+
+    function stopLiveQueryTimer(isSuccess, data) {
+      if (liveTimerRaf !== null) {
+        cancelAnimationFrame(liveTimerRaf);
+        liveTimerRaf = null;
+      }
+      if (!liveTimerStart) return;
+      const elapsed = performance.now() - liveTimerStart;
+      const timerEl = document.getElementById('live-timer-value');
+      const pillEl = document.getElementById('live-timer-pill');
+      const dotEl = document.getElementById('live-timer-dot');
+      const breakdownEl = document.getElementById('live-latency-breakdown');
+      if (timerEl) timerEl.textContent = formatTimerDuration(elapsed);
+      if (pillEl) {
+        pillEl.classList.remove('border-blue-400', 'bg-blue-50/80');
+        pillEl.classList.add('border-slate-200', 'bg-white');
+      }
+      if (dotEl) {
+        dotEl.classList.remove('bg-[#2B47FC]', 'animate-ping');
+        dotEl.classList.add(isSuccess ? 'bg-emerald-500' : 'bg-rose-500');
+      }
+      if (breakdownEl && data) {
+        const infVal = Number(data.inference_time_ms ?? 0);
+        const execVal = Number(data.execution_time_ms ?? 0);
+        breakdownEl.textContent = `Server ${formatTimerDuration(infVal)} • SQLite ${execVal.toFixed(1)}ms • Total ${formatTimerDuration(elapsed)}`;
+        breakdownEl.classList.remove('hidden');
+      }
+    }
+
+    async function submitQuery() {
+      const q = queryInput.value.trim();
+      if (!q) return;
+
+      btnSubmit.disabled = true;
+      btnSubmitText.innerText = 'TRANSLATING...';
+      loadingState.classList.remove('hidden');
+      startLiveQueryTimer();
+
+      try {
+        const payload = {
+          db: activeDb,
+          query: q,
+          beam_size: 5,
+          use_eg: true
+        };
+
+        const res = await fetch('/api/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok && data.detail && !data.error) {
+          data.success = false;
+          data.error = data.detail;
+        }
+        lastQueryData = data;
+        renderResults(data);
+      } catch (err) {
+        stopLiveQueryTimer(false, null);
+        alert('Server connection error: ' + err);
+      } finally {
+        btnSubmit.disabled = false;
+        btnSubmitText.innerText = 'TRANSLATE & RUN';
+        loadingState.classList.add('hidden');
+      }
+    }
+
+    function escapeHtml(val) {
+      if (val === null || val === undefined) return '';
+      return String(val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatTableCell(val, colName) {
+      if (val === null || val === undefined) {
+        return '<span class="text-slate-400 italic">NULL</span>';
+      }
+
+      const cLow = (colName || '').toLowerCase();
+
+      // Format Rank column with Medals
+      if (cLow === 'rank') {
+        const num = Number(val);
+        if (num === 1) {
+          return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">🥇 1st</span>`;
+        }
+        if (num === 2) {
+          return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-slate-200 text-slate-800 border border-slate-300">🥈 2nd</span>`;
+        }
+        if (num === 3) {
+          return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-orange-100 text-orange-900 border border-orange-300">🥉 3rd</span>`;
+        }
+        return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700">${num}th</span>`;
+      }
+
+      // Format Currency (salary, budget, price, balance) with green accent
+      if (cLow.includes('salary') || cLow.includes('budget') || cLow.includes('price') || cLow.includes('balance') || cLow.includes('amount')) {
+        const num = Number(val);
+        if (!isNaN(num)) {
+          return `<span class="font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200/80">$${num.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</span>`;
+        }
+      }
+
+      // Format Department Names with soft blue/cyan badge
+      if (cLow === 'dept_name') {
+        return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">${escapeHtml(val)}</span>`;
+      }
+
+      return `<span class="font-bold text-slate-800">${escapeHtml(val)}</span>`;
+    }
+
+    async function handleSaveCustomNotes() {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      const notesEl = document.getElementById('cust-notes-input');
+      const raw = (notesEl?.value || '').trim();
+      const notes = raw ? raw.split('\n').map(s => s.trim()).filter(Boolean) : [];
+      try {
+        const res = await fetch(`/api/database/${targetDb}/notes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ column_notes: notes })
+        });
+        const data = await res.json();
+        if (!res.ok || data.success === false) throw new Error(data.detail || 'Failed to save notes.');
+        await fetchSchemas();
+        showCustSuccess(`Saved ${notes.length} column glossary note(s) for '${targetDb}'.`);
+      } catch (err) {
+        showCustError(err.message);
+      }
+    }
+
+    async function submitRefinement() {
+      const corr = (document.getElementById('refine-input')?.value || '').trim();
+      if (!corr || !lastQueryData) return;
+      const btn = document.getElementById('btn-refine-sql');
+      const txt = document.getElementById('btn-refine-text');
+      btn.disabled = true;
+      txt.innerText = 'REFINING...';
+      startLiveQueryTimer();
+      try {
+        const res = await fetch('/api/refine', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            db: lastQueryData.active_db || activeDb,
+            question: queryInput.value.trim() || 'Refine query',
+            previous_sql: lastQueryData.sql || '',
+            correction: corr
+          })
+        });
+        const data = await res.json();
+        if (!res.ok && data.detail && !data.error) {
+          data.success = false;
+          data.error = data.detail;
+        }
+        lastQueryData = data;
+        document.getElementById('refine-input').value = '';
+        renderResults(data);
+      } catch (err) {
+        stopLiveQueryTimer(false, null);
+        alert('Refinement error: ' + err);
+      } finally {
+        btn.disabled = false;
+        txt.innerText = '✨ Refine SQL';
+      }
+    }
+
+    function renderAutoChart(cols, rows) {
+      const chartBox = document.getElementById('auto-chart-container');
+      const btnChart = document.getElementById('btn-toggle-chart');
+      if (!chartBox || !btnChart) return;
+      if (!cols || cols.length < 2 || !rows || rows.length < 2) {
+        chartBox.classList.add('hidden');
+        btnChart.classList.add('hidden');
+        chartBox.innerHTML = '';
+        return;
+      }
+      let labelIdx = -1;
+      let valIdx = -1;
+      for (let c = 0; c < cols.length; c++) {
+        const nonNull = rows.map(r => r[c]).filter(v => v !== null && v !== undefined);
+        const allNum = nonNull.length > 0 && nonNull.every(v => typeof v === 'number' && !isNaN(v));
+        const cLow = String(cols[c] || '').toLowerCase();
+        if (!allNum && labelIdx === -1) labelIdx = c;
+        else if (allNum && cLow !== 'id' && !cLow.endsWith('_id') && valIdx === -1) valIdx = c;
+      }
+      if (labelIdx === -1) labelIdx = 0;
+      if (valIdx === -1 || labelIdx === valIdx) {
+        chartBox.classList.add('hidden');
+        btnChart.classList.add('hidden');
+        chartBox.innerHTML = '';
+        return;
+      }
+      const slice = rows.slice(0, 12);
+      const maxVal = Math.max(1e-9, ...slice.map(r => Math.abs(Number(r[valIdx]) || 0)));
+      const barsHtml = slice.map(r => {
+        const lbl = escapeHtml(String(r[labelIdx] ?? 'N/A'));
+        const num = Number(r[valIdx]) || 0;
+        const pct = Math.max(2, Math.round((Math.abs(num) / maxVal) * 100));
+        return `
+          <div class="flex items-center space-x-3 text-xs">
+            <div class="w-36 truncate font-semibold text-slate-700 text-right" title="${lbl}">${lbl}</div>
+            <div class="flex-1 bg-slate-200/70 rounded-full h-3 overflow-hidden">
+              <div class="bg-[#2B47FC] h-3 rounded-full" style="width:${pct}%"></div>
+            </div>
+            <div class="w-24 font-mono font-bold text-slate-800 text-left">${escapeHtml(num.toLocaleString(undefined, {maximumFractionDigits: 2}))}</div>
+          </div>`;
+      }).join('');
+      chartBox.innerHTML = `
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          Auto Chart: ${escapeHtml(cols[valIdx])} by ${escapeHtml(cols[labelIdx])}
+        </div>
+        <div class="space-y-1.5">${barsHtml}</div>`;
+      btnChart.classList.remove('hidden');
+      chartBox.classList.remove('hidden');
+      btnChart.innerText = '📊 Hide Chart';
+    }
+
+    function renderResults(data) {
+      // 0. Auto-Switch Notification
+      const autoSwitchAlert = document.getElementById('auto-switch-alert');
+      const autoSwitchText = document.getElementById('auto-switch-text');
+      if (data.auto_switched && data.switch_reason) {
+        autoSwitchAlert.classList.remove('hidden');
+        autoSwitchText.innerText = data.switch_reason;
+        if (data.active_db && allSchemas[data.active_db] && activeDb !== 'auto') {
+          activeDb = data.active_db;
+          dbSelect.value = activeDb;
+          onActiveDbChanged();
+        }
+      } else {
+        autoSwitchAlert.classList.add('hidden');
+      }
+
+      // 1. SQL Code Highlighting
+      sqlCode.innerText = data.sql || '-- No SQL generated';
+      if (window.hljs) hljs.highlightElement(sqlCode);
+
+      // 2. Metrics & Telemetry
+      const infMs = `${data.inference_time_ms ?? 0}ms`;
+      const execMs = `${data.execution_time_ms ?? 0}ms`;
+      const rowMatchTxt = data.truncated
+        ? `First ${data.row_count ?? 0} of ${data.total_row_count ?? data.row_count}`
+        : `${data.row_count ?? 0} matches`;
+      statInfTime.innerText = infMs;
+      statRowCount.innerText = rowMatchTxt;
+
+      const statEgTime = document.getElementById('stat-eg-time');
+      const footerInfTime = document.getElementById('footer-inf-time');
+      const footerExecTime = document.getElementById('footer-exec-time');
+      const footerRowCount = document.getElementById('footer-row-count');
+      const footerEngineBadge = document.getElementById('footer-engine-badge');
+      const footerSandboxBadge = document.getElementById('footer-sandbox-badge');
+      const footerConfBadge = document.getElementById('footer-confidence-badge');
+      const refineBar = document.getElementById('refine-bar');
+      const capBadge = document.getElementById('table-cap-badge');
+      const errBanner = document.getElementById('query-error-banner');
+      const errText = document.getElementById('query-error-text');
+
+      if (statEgTime) statEgTime.innerText = `⚡ ${execMs} EG`;
+      if (footerInfTime) footerInfTime.innerText = infMs;
+      if (footerExecTime) footerExecTime.innerText = execMs;
+      if (footerRowCount) footerRowCount.innerText = rowMatchTxt;
+      if (footerConfBadge) {
+        const conf = (data.confidence || 'verify').toLowerCase();
+        footerConfBadge.title = data.confidence_reason || '';
+        footerConfBadge.classList.remove('hidden');
+        if (conf === 'high') {
+          footerConfBadge.className = 'text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-300 font-bold text-[11px]';
+          footerConfBadge.innerText = '✓ HIGH CONFIDENCE';
+        } else if (conf === 'medium') {
+          footerConfBadge.className = 'text-blue-800 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-300 font-bold text-[11px]';
+          footerConfBadge.innerText = '● MEDIUM CONFIDENCE';
+        } else {
+          footerConfBadge.className = 'text-amber-900 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-300 font-bold text-[11px]';
+          footerConfBadge.innerText = '⚠ VERIFY QUERY';
+        }
+      }
+      if (refineBar && data.sql) refineBar.classList.remove('hidden');
+      if (capBadge) {
+        if (data.truncated) {
+          capBadge.classList.remove('hidden');
+          capBadge.innerText = `Showing first ${data.row_count} of ${data.total_row_count} rows`;
+        } else {
+          capBadge.classList.add('hidden');
+        }
+      }
+      if (footerEngineBadge) {
+        const src = data.best_source || 'brain1';
+        footerEngineBadge.innerText = src.startsWith('qwen') ? 'Brain #2: Qwen-SQL-Writer' : 'Brain #1: Neural AST';
+      }
+      if (footerSandboxBadge) {
+        footerSandboxBadge.innerText = data.success ? '● Verified in Local SQLite Sandbox' : '● Sandbox Execution Error';
+      }
+
+      if (data.extracted_values && data.extracted_values.length > 0) {
+        statLiterals.innerText = JSON.stringify(data.extracted_values);
+      } else {
+        statLiterals.innerText = 'None';
+      }
+
+      badgeEg.innerText = data.execution_guided_passed ? 'VERIFIED 100%' : 'RAW AST';
+
+      // 3. Error / Results Table
+      if (!data.success && data.error) {
+        tableHead.innerHTML = '';
+        tableBody.innerHTML = '';
+        emptyState.classList.add('hidden');
+        if (errBanner && errText) {
+          errText.innerText = data.error;
+          errBanner.classList.remove('hidden');
+        }
+        stopLiveQueryTimer(false, data);
+        resultsSection.scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+      if (errBanner) errBanner.classList.add('hidden');
+
+      const cols = data.columns || [];
+      const rows = data.rows || [];
+
+      if (cols.length === 0 || rows.length === 0) {
+        tableHead.innerHTML = '';
+        tableBody.innerHTML = '';
+        renderAutoChart([], []);
+        emptyState.classList.remove('hidden');
+        stopLiveQueryTimer(Boolean(data.success), data);
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      renderAutoChart(cols, rows);
+      tableHead.innerHTML = `<tr>${cols.map(c => `<th class="px-6 py-3.5">${escapeHtml(c)}</th>`).join('')}</tr>`;
+      tableBody.innerHTML = rows.map((r, idx) => `
+        <tr class="${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'} hover:bg-blue-50/30 transition">
+          ${r.map((val, cIdx) => `<td class="px-6 py-3">${formatTableCell(val, cols[cIdx])}</td>`).join('')}
+        </tr>
+      `).join('');
+
+      stopLiveQueryTimer(Boolean(data.success), data);
+      // Smooth scroll to results
+      resultsSection.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function exportTableToCsv() {
+      if (!lastQueryData || !lastQueryData.columns || !lastQueryData.rows) {
+        alert('No query results available to export.');
+        return;
+      }
+
+      const escCsv = (v) => {
+        if (v === null || v === undefined) return '';
+        const str = String(v);
+        if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+          return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+      };
+      const cols = lastQueryData.columns;
+      const rows = lastQueryData.rows;
+      let csv = cols.map(escCsv).join(',') + '\n';
+
+      rows.forEach(r => {
+        csv += r.map(escCsv).join(',') + '\n';
+      });
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `neuralsql_query_result_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    async function runCustomSql() {
+      const sql = document.getElementById('custom-sql-input').value.trim();
+      if (!sql) return;
+
+      const resCont = document.getElementById('custom-results-container');
+      const cMeta = document.getElementById('custom-meta');
+      const cHead = document.getElementById('custom-table-head');
+      const cBody = document.getElementById('custom-table-body');
+
+      try {
+        const res = await fetch('/api/custom-sql', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ db: activeDb === 'auto' ? 'university' : activeDb, sql: sql })
+        });
+        const data = await res.json();
+        resCont.classList.remove('hidden');
+
+        if (!res.ok || !data.success) {
+          const errHtml = data.error ? escapeHtml(data.error) : escapeHtml(data.detail || 'SQL execution failed.');
+          cHead.innerHTML = `<tr><th class="p-3 text-rose-600 font-bold">Execution Error</th></tr>`;
+          cBody.innerHTML = `<tr><td class="p-3 text-rose-700 font-mono text-xs">${errHtml}</td></tr>`;
+          cMeta.innerText = 'Failed';
+          return;
+        }
+
+        cMeta.innerText = `${data.row_count} rows (${data.execution_time_ms}ms)`;
+        cHead.innerHTML = `<tr>${(data.columns || []).map(c => `<th class="px-4 py-2 font-bold">${escapeHtml(c)}</th>`).join('')}</tr>`;
+        cBody.innerHTML = (data.rows || []).map((r, i) => `
+          <tr class="${i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}">
+            ${r.map((v, cIdx) => `<td class="px-4 py-2">${formatTableCell(v, data.columns[cIdx])}</td>`).join('')}
+          </tr>
+        `).join('');
+
+        const sqlNoComments = sql.replace(/^\s*(?:--[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*/g, '').trim().toUpperCase();
+        if (sqlNoComments.startsWith('CREATE') || sqlNoComments.startsWith('ALTER') || sqlNoComments.startsWith('DROP')) {
+          await fetchSchemas();
+        }
+      } catch (e) {
+        alert('Custom SQL execution failed: ' + e);
+      }
+    }
+
+    async function openSeedDataModal() {
+      const targetDb = (activeDb === 'auto' ? 'university' : activeDb);
+      modalTitle.innerText = `Database Records: ${targetDb.toUpperCase()}`;
+      modalBody.innerHTML = '<div class="text-xs text-slate-500 p-4">Loading records from SQLite...</div>';
+      modalPreview.classList.remove('hidden');
+
+      try {
+        const res = await fetch(`/api/sample-data/${targetDb}`);
+        const data = await res.json();
+        const tables = Object.keys(data);
+
+        modalBody.innerHTML = tables.map(t => `
+          <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+            <div class="px-5 py-3 bg-[#FBF9F5] border-b border-slate-200 font-bold text-xs text-slate-800 uppercase tracking-wider flex items-center justify-between">
+              <span class="flex items-center space-x-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-[#2B47FC]"></span>
+                <span class="font-serif">${escapeHtml(t)}</span>
+              </span>
+              <span class="text-[10px] text-slate-400 font-mono font-bold">${data[t].rows.length} preview rows</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
+                  <tr>${data[t].columns.map(c => `<th class="px-4 py-2.5">${escapeHtml(c)}</th>`).join('')}</tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 font-mono text-xs text-slate-800">
+                  ${data[t].rows.map(r => `
+                    <tr class="hover:bg-slate-50 transition">${r.map(v => `<td class="px-4 py-2 font-medium">${v !== null ? escapeHtml(v) : '<span class=\"text-slate-400 italic\">NULL</span>'}</td>`).join('')}</tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        modalBody.innerHTML = `<div class="text-rose-600 text-xs p-4">Failed to load preview: ${escapeHtml(e)}</div>`;
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>

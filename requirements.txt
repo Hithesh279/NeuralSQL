@@ -1,0 +1,17 @@
+# Core Neural & AST Engine
+torch>=2.0.0
+sqlglot>=23.0.0
+numpy>=1.24.0
+pandas>=2.0.0
+
+# Web Server, REST API & Interactive UI
+fastapi>=0.92.0
+uvicorn[standard]>=0.17.6
+pydantic>=1.10.4
+python-multipart>=0.0.6
+streamlit>=1.28.0
+httpx>=0.24.0
+
+# Optional: External Hugging Face dataset training
+# datasets>=2.14.0
+# tqdm>=4.65.0

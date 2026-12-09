@@ -1,0 +1,9 @@
+# Lean runtime dependencies for Render Free (< 512 MB RAM, SKIP_TORCH=1, BRAIN1_ONLY=1)
+# Excludes torch, streamlit, datasets, and training packages.
+fastapi==0.143.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.1
+python-multipart==0.0.32
+sqlglot==30.31.0
+numpy==2.5.4
+pandas==3.1.0
