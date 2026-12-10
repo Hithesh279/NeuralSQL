@@ -286,6 +286,162 @@ function testWorkersAiResponseShapes() {
   );
 }
 
+async function testUnrecognizedDbIdFailsClosedToWorkersAi() {
+  const origFetch = globalThis.fetch;
+  let geminiCalled = false;
+  globalThis.fetch = async () => {
+    geminiCalled = true;
+    throw new Error("Gemini must not be called for unrecognized db_id");
+  };
+
+  try {
+    const env = {
+      GEMINI_API_KEY: "AIzaFakeGeminiKey",
+      AI: {
+        async run() {
+          return { response: "SELECT 1;" };
+        },
+      },
+    };
+    const resp = await worker.fetch(
+      makeRequest("https://example.pages.dev/api/llm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          db_id: "unrecognized_schema",
+          is_custom: false,
+          system_prompt: "Unknown schema",
+          user_prompt: "Select 1",
+        }),
+      }),
+      env
+    );
+    assert.equal(resp.status, 200);
+    const data = await resp.json();
+    assert.equal(geminiCalled, false);
+    assert.equal(data.provider, "cloudflare");
+    assert.equal(data.fallback_used, false);
+    assert.equal(data.sql, "SELECT 1;");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
+async function testMultibyteChunkedPayloadRejectedWithoutContentLength() {
+  const utf8Text = "é".repeat(20000);
+  const encoder = new TextEncoder();
+  const payload = JSON.stringify({
+    db_id: "university",
+    is_custom: false,
+    system_prompt: "sys",
+    user_prompt: utf8Text,
+  });
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(payload));
+      controller.close();
+    },
+  });
+  const resp = await worker.fetch(
+    makeRequest("https://example.pages.dev/api/llm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: stream,
+      duplex: "half",
+    }),
+    {}
+  );
+  assert.equal(resp.status, 413);
+}
+
+async function testGeminiReasoningEffort400Retry() {
+  const origFetch = globalThis.fetch;
+  const payloads = [];
+  globalThis.fetch = async (_url, init) => {
+    const parsed = JSON.parse(init.body);
+    payloads.push(parsed);
+    if (payloads.length === 1) {
+      return new Response(
+        JSON.stringify({ error: { message: "Unknown field: reasoning_effort" } }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "SELECT * FROM departments;" } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  try {
+    const env = { GEMINI_API_KEY: "AIzaRetryKey" };
+    const resp = await worker.fetch(
+      makeRequest("https://example.pages.dev/api/llm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          db_id: "hr",
+          is_custom: false,
+          system_prompt: "HR schema",
+          user_prompt: "Show departments",
+        }),
+      }),
+      env
+    );
+    assert.equal(resp.status, 200);
+    const data = await resp.json();
+    assert.equal(payloads.length, 2);
+    assert.equal(payloads[0].reasoning_effort, "none");
+    assert.equal("reasoning_effort" in payloads[1], false);
+    assert.equal(data.provider, "gemini");
+    assert.equal(data.sql, "SELECT * FROM departments;");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
+async function testWorkersAiTemperatureRetryAndSecondaryModelFallback() {
+  const calls = [];
+  const env = {
+    AI: {
+      async run(model, inputs) {
+        calls.push({ model, inputs });
+        if (model === "@cf/qwen/qwen2.5-coder-32b-instruct") {
+          throw new Error("Model unavailable");
+        }
+        if (model === "@cf/openai/gpt-oss-20b" && "temperature" in inputs) {
+          throw new Error("Unsupported parameter: temperature");
+        }
+        return { output_text: "SELECT id FROM students;" };
+      },
+    },
+  };
+  const resp = await worker.fetch(
+    makeRequest("https://example.pages.dev/api/llm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        db_id: "custom_uni",
+        is_custom: true,
+        system_prompt: "Custom schema",
+        user_prompt: "List student ids",
+      }),
+    }),
+    env
+  );
+  assert.equal(resp.status, 200);
+  const data = await resp.json();
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].model, "@cf/qwen/qwen2.5-coder-32b-instruct");
+  assert.equal(calls[1].model, "@cf/openai/gpt-oss-20b");
+  assert.equal("temperature" in calls[1].inputs, true);
+  assert.equal(calls[2].model, "@cf/openai/gpt-oss-20b");
+  assert.equal("temperature" in calls[2].inputs, false);
+  assert.equal(data.provider, "cloudflare");
+  assert.equal(data.model, "@cf/openai/gpt-oss-20b");
+  assert.equal(data.fallback_used, true);
+  assert.equal(data.sql, "SELECT id FROM students;");
+}
+
 await testAssetsPassthrough();
 await testHealthEndpoint();
 await testOversizedBodyRejected();
@@ -293,5 +449,9 @@ await testBuiltinCallsGeminiWithCleanParams();
 await testCustomSkipsGeminiAndCallsWorkersAi();
 await testGemini429FailsOverToWorkersAiChoicesShape();
 await testUpstreamErrorsSanitizedWithoutLeakingKeys();
+await testUnrecognizedDbIdFailsClosedToWorkersAi();
+await testMultibyteChunkedPayloadRejectedWithoutContentLength();
+await testGeminiReasoningEffort400Retry();
+await testWorkersAiTemperatureRetryAndSecondaryModelFallback();
 testWorkersAiResponseShapes();
-console.log("ALL _worker.js MOCK TESTS PASSED (8/8)");
+console.log("ALL _worker.js MOCK TESTS PASSED (12/12)");
