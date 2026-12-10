@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=5";
+} from "./sql_engine.js?v=6";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=5";
+} from "./fast_path.js?v=6";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=5";
+} from "./brain1_client.js?v=6";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,7 +43,7 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=5";
+} from "./llm_client.js?v=6";
 
 let activeDb = "university";
 let engineMode = "auto";
@@ -198,25 +198,61 @@ function setAiHeaderStatus(text, stateClass) {
   pill.className = `inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold border rounded-full transition ${stateClass}`;
 }
 
-async function startBackgroundAiLoad(targetMode) {
+function updateWebGpuNoticeVisibility(visible, message = "") {
+  const notice = document.getElementById("webgpu-notice");
+  const noticeTxt = document.getElementById("webgpu-notice-text");
+  if (!notice) return;
+  if (!visible || cloudApiAvailable) {
+    notice.classList.add("hidden");
+    return;
+  }
+  if (noticeTxt && message) {
+    noticeTxt.textContent = message;
+  }
+  notice.classList.remove("hidden");
+}
+
+function openWebGpuHelpModal(reasonText = "") {
+  const modal = document.getElementById("modal-webgpu-help");
+  const reasonEl = document.getElementById("modal-webgpu-reason");
+  const cloudBtn = document.getElementById("btn-webgpu-use-cloud");
+  if (reasonEl && reasonText) {
+    reasonEl.textContent = reasonText;
+  }
+  if (cloudBtn) {
+    cloudBtn.textContent = cloudApiAvailable ? "Use Auto / Cloud API" : "Switch to Auto (Brain #1)";
+  }
+  if (modal) {
+    modal.classList.remove("hidden");
+  }
+}
+
+async function startBackgroundAiLoad(
+  targetMode,
+  { showNoticeOnMissing = !cloudApiAvailable, openHelpModalOnMissing = false } = {}
+) {
   const caps = await probeWebGpuCapabilities();
   shaderF16Enabled = caps.shaderF16;
   const desc = getModeDescriptor(targetMode, shaderF16Enabled);
 
   if (!caps.available) {
     setAiHeaderStatus(
-      "WebGPU Unavailable · SQLite Active",
+      cloudApiAvailable ? "Local 0.5B: No WebGPU" : "WebGPU Unavailable · SQLite Active",
       "bg-slate-100 text-slate-700 border-slate-300"
     );
-    const notice = document.getElementById("webgpu-notice");
-    const noticeTxt = document.getElementById("webgpu-notice-text");
-    if (notice && noticeTxt) {
-      noticeTxt.textContent = "WebGPU is unavailable in this browser. Manual SQL Console, CSV/SQLite uploads, Fast-Path, and starter queries remain active.";
-      notice.classList.remove("hidden");
+    updateWebGpuNoticeVisibility(
+      showNoticeOnMissing,
+      "WebGPU is unavailable in this browser. Manual SQL Console, CSV/SQLite uploads, Fast-Path, and starter queries remain active."
+    );
+    if (openHelpModalOnMissing) {
+      openWebGpuHelpModal(
+        "Your browser or GPU driver did not expose a WebGPU adapter, so local in-browser 0.5B weights cannot run on this device."
+      );
     }
     return;
   }
 
+  updateWebGpuNoticeVisibility(false);
   setAiHeaderStatus(
     `AI ${desc.shortLabel}: 0%`,
     "bg-amber-50 text-amber-900 border-amber-300"
@@ -239,14 +275,15 @@ async function startBackgroundAiLoad(targetMode) {
     );
   } catch (err) {
     setAiHeaderStatus(
-      "WebGPU Unavailable · SQLite Active",
+      cloudApiAvailable ? "Local 0.5B: No WebGPU" : "WebGPU Unavailable · SQLite Active",
       "bg-slate-100 text-slate-700 border-slate-300"
     );
-    const notice = document.getElementById("webgpu-notice");
-    const noticeTxt = document.getElementById("webgpu-notice-text");
-    if (notice && noticeTxt) {
-      noticeTxt.textContent = err?.message || "WebGPU is not available in this browser.";
-      notice.classList.remove("hidden");
+    updateWebGpuNoticeVisibility(
+      showNoticeOnMissing,
+      err?.message || "WebGPU is not available in this browser."
+    );
+    if (openHelpModalOnMissing) {
+      openWebGpuHelpModal(err?.message || "WebGPU initialization failed in this browser.");
     }
   }
 }
@@ -1456,11 +1493,33 @@ function bindEvents() {
   });
   document.getElementById("btn-run-custom").addEventListener("click", handleRunConsoleSql);
 
+  document.getElementById("modal-webgpu-close").addEventListener("click", () => {
+    document.getElementById("modal-webgpu-help").classList.add("hidden");
+  });
+  document.getElementById("btn-webgpu-dismiss").addEventListener("click", () => {
+    document.getElementById("modal-webgpu-help").classList.add("hidden");
+    engineMode = "brain1";
+    document.getElementById("engine-mode-select").value = "brain1";
+    if (!isModelReady("fast")) {
+      setAiHeaderStatus("AI Standby (Brain #1 Mode)", "bg-slate-100 text-slate-700 border-slate-300");
+    }
+  });
+  document.getElementById("btn-webgpu-use-cloud").addEventListener("click", () => {
+    document.getElementById("modal-webgpu-help").classList.add("hidden");
+    const next = cloudApiAvailable ? "cloud" : "auto";
+    engineMode = next;
+    document.getElementById("engine-mode-select").value = next;
+    if (next === "cloud" && !isModelReady("fast")) {
+      setAiHeaderStatus("AI 0.5B: Fallback Standby", "bg-slate-100 text-slate-700 border-slate-300");
+    }
+  });
+
   window.addEventListener("click", (e) => {
     if (e.target === document.getElementById("modal-preview")) document.getElementById("modal-preview").classList.add("hidden");
     if (e.target === document.getElementById("modal-add-db")) document.getElementById("modal-add-db").classList.add("hidden");
     if (e.target === document.getElementById("modal-customize-db")) document.getElementById("modal-customize-db").classList.add("hidden");
     if (e.target === document.getElementById("modal-sql-console")) document.getElementById("modal-sql-console").classList.add("hidden");
+    if (e.target === document.getElementById("modal-webgpu-help")) document.getElementById("modal-webgpu-help").classList.add("hidden");
   });
 }
 
@@ -1474,7 +1533,10 @@ function switchEngineMode(nextMode) {
   engineMode = nextMode;
   const llmTarget = getTargetLlmMode(engineMode);
   if (llmTarget) {
-    startBackgroundAiLoad(llmTarget);
+    startBackgroundAiLoad(llmTarget, {
+      showNoticeOnMissing: !cloudApiAvailable,
+      openHelpModalOnMissing: engineMode === "fast",
+    });
   } else if (!isModelReady("fast")) {
     setAiHeaderStatus(
       engineMode === "cloud" ? "AI 0.5B: Fallback Standby" : "AI Standby (Brain #1 Mode)",
@@ -1485,7 +1547,7 @@ function switchEngineMode(nextMode) {
 
 async function init() {
   bindEvents();
-  startCloudHealthProbe().catch(() => {});
+  const cloudProbePromise = startCloudHealthProbe().catch(() => {});
   try {
     await initSqlEngine("./data/schemas.json");
     renderSchemaSelect();
@@ -1511,9 +1573,10 @@ async function init() {
       });
     }
     initBrain1Worker(setBrain1HeaderStatus).catch(() => {});
+    await cloudProbePromise;
     const initialLlm = getTargetLlmMode(engineMode);
     if (initialLlm) {
-      startBackgroundAiLoad(initialLlm);
+      startBackgroundAiLoad(initialLlm, { showNoticeOnMissing: !cloudApiAvailable });
     }
   } catch (err) {
     setAiHeaderStatus("SQLite Init Failed", "bg-rose-50 text-rose-800 border-rose-300");

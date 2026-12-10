@@ -44,7 +44,10 @@ export async function probeWebGpuCapabilities() {
     return gpuProbeResult;
   }
   try {
-    const adapter = await navigator.gpu.requestAdapter();
+    let adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) {
+      adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+    }
     if (!adapter) {
       gpuProbeResult = { available: false, shaderF16: false };
       return gpuProbeResult;
