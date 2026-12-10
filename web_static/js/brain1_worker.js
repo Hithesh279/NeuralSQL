@@ -19,6 +19,20 @@ function postStatus(state, text) {
   self.postMessage({ type: "status", state, text });
 }
 
+async function fetchBrain1Sources() {
+  return Promise.all(
+    BRAIN1_FILES.map(async (filename) => {
+      const url = new URL(`../py/${filename}`, self.location.href).href;
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        throw new Error(`Failed to fetch ${filename} (${resp.status})`);
+      }
+      const content = await resp.text();
+      return [filename, content];
+    })
+  );
+}
+
 async function initRuntime() {
   if (brain1Module) {
     return brain1Module;
@@ -29,27 +43,16 @@ async function initRuntime() {
 
   initPromise = (async () => {
     postStatus("loading", "Brain #1: Loading");
+    const sourcesPromise = fetchBrain1Sources();
     const pyodide = await loadPyodide({ indexURL: PYODIDE_INDEX_URL });
     pyodideInstance = pyodide;
 
-    await pyodide.loadPackage(["sqlite3", "numpy", "micropip"]);
+    await pyodide.loadPackage(["sqlite3", "micropip"]);
     postStatus("loading", "Brain #1: sqlglot");
     const micropip = pyodide.pyimport("micropip");
-    await micropip.install("sqlglot");
+    const [, loaded] = await Promise.all([micropip.install("sqlglot"), sourcesPromise]);
 
     pyodide.FS.mkdirTree("/py");
-    const loaded = await Promise.all(
-      BRAIN1_FILES.map(async (filename) => {
-        const url = new URL(`../py/${filename}`, self.location.href).href;
-        const resp = await fetch(url);
-        if (!resp.ok) {
-          throw new Error(`Failed to fetch ${filename} (${resp.status})`);
-        }
-        const content = await resp.text();
-        return [filename, content];
-      })
-    );
-
     for (const [filename, content] of loaded) {
       pyodide.FS.writeFile(`/py/${filename}`, content, { encoding: "utf8" });
     }

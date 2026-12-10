@@ -221,6 +221,11 @@ def _compute_col_stats(
 
 
 def _install_shims() -> None:
+    if "numpy" not in sys.modules:
+        np_mod = types.ModuleType("numpy")
+        np_mod.ndarray = Any
+        sys.modules["numpy"] = np_mod
+
     if "data_generator" not in sys.modules:
         dg = types.ModuleType("data_generator")
         dg.schema_dict_to_item_list = _schema_dict_to_item_list
@@ -773,6 +778,9 @@ def export_all() -> Dict[str, Any]:
 
 def export_brain1_bundle() -> None:
     os.makedirs(PY_OUTPUT_DIR, exist_ok=True)
+    pycache_dir = os.path.join(PY_OUTPUT_DIR, "__pycache__")
+    if os.path.isdir(pycache_dir):
+        shutil.rmtree(pycache_dir, ignore_errors=True)
     for filename in BRAIN1_ASSET_FILES:
         src_path = os.path.join(PROJECT_ROOT, filename)
         dst_path = os.path.join(PY_OUTPUT_DIR, filename)

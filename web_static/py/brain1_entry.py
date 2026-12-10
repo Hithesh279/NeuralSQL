@@ -192,6 +192,11 @@ def _compute_col_stats(
 
 
 def _install_shims() -> None:
+    if "numpy" not in sys.modules:
+        np_mod = types.ModuleType("numpy")
+        np_mod.ndarray = Any
+        sys.modules["numpy"] = np_mod
+
     if "data_generator" not in sys.modules:
         dg = types.ModuleType("data_generator")
         dg.schema_dict_to_item_list = _schema_dict_to_item_list

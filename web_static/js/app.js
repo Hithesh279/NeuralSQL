@@ -515,6 +515,21 @@ async function submitQuestion(rawQuestion) {
       }
     }
 
+    const fastSql = matchFastPathSql(entry, question);
+    if (fastSql) {
+      const fastExec = runQuery(activeDb, fastSql, { readOnly: true });
+      if (fastExec.success) {
+        commitSuccessfulQuery(
+          activeDb,
+          question,
+          fastSql,
+          fastExec,
+          { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null }
+        );
+        return;
+      }
+    }
+
     let b1Res = null;
     let b1Exec = null;
     let brain1Ms = null;
@@ -540,20 +555,6 @@ async function submitQuestion(rawQuestion) {
       b1Exec = runQuery(activeDb, b1Res.sql, { readOnly: true });
     } catch (b1Err) {
       if (engineMode === "brain1") {
-        const fastSql = matchFastPathSql(entry, question);
-        if (fastSql) {
-          const fastExec = runQuery(activeDb, fastSql, { readOnly: true });
-          if (fastExec.success) {
-            commitSuccessfulQuery(
-              activeDb,
-              question,
-              fastSql,
-              fastExec,
-              { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null }
-            );
-            return;
-          }
-        }
         throw b1Err;
       }
     }
@@ -1290,6 +1291,11 @@ function switchEngineMode(nextMode) {
   const llmTarget = getTargetLlmMode(engineMode);
   if (llmTarget) {
     startBackgroundAiLoad(llmTarget);
+  } else if (!isModelReady("fast") && !isModelReady("accurate")) {
+    setAiHeaderStatus(
+      "AI Standby (Brain #1 Mode)",
+      "bg-slate-100 text-slate-700 border-slate-300"
+    );
   }
 }
 
