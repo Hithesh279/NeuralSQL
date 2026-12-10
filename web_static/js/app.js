@@ -16,24 +16,25 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=4";
+} from "./sql_engine.js?v=5";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=4";
+} from "./fast_path.js?v=5";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=4";
+} from "./brain1_client.js?v=5";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
   isModelReady,
   ensureModelLoaded,
+  getSelectedTablesForPrompt,
   generateSqlWithWebLlm,
   repairSqlWithWebLlm,
   refineSqlWithWebLlm,
@@ -42,7 +43,7 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=4";
+} from "./llm_client.js?v=5";
 
 let activeDb = "university";
 let engineMode = "auto";
@@ -711,7 +712,8 @@ async function submitQuestion(rawQuestion) {
       return;
     }
 
-    const groundingContext = getSchemaGroundingContext(activeDb);
+    const selectedTables = getSelectedTablesForPrompt(entry, question);
+    const groundingContext = getSchemaGroundingContext(activeDb, selectedTables);
     const preferCloud = engineMode === "cloud" || (engineMode === "auto" && cloudApiAvailable);
     const allowWebLlmFallback = engineMode !== "brain1";
     let escalated = null;
@@ -894,7 +896,8 @@ async function submitRefinement() {
     }
 
     const refinedQuestion = `${lastQueryState.question} (${correction})`;
-    const groundingContext = getSchemaGroundingContext(entry.db_id);
+    const selectedTables = getSelectedTablesForPrompt(entry, `${lastQueryState.question} ${correction}`);
+    const groundingContext = getSchemaGroundingContext(entry.db_id, selectedTables);
     const preferCloud = engineMode === "cloud" || (engineMode === "auto" && cloudApiAvailable);
 
     if (preferCloud) {

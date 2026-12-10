@@ -327,6 +327,12 @@ function buildJoinPathsBlock(schemaEntry, selectedTableNames) {
   return edges.length > 0 ? `\nJoin Paths:\n${edges.join("\n")}` : "";
 }
 
+export function getSelectedTablesForPrompt(schemaEntry, question = "") {
+  const allNames = Object.keys(schemaEntry?.tables || {});
+  if (allNames.length <= 6) return allNames;
+  return selectPrunedTables(schemaEntry, question);
+}
+
 export function buildSchemaSystemPrompt(schemaEntry, question = "", groundingContext = "") {
   const allNames = Object.keys(schemaEntry?.tables || {});
   const glossaryLines = (schemaEntry?.glossary || []).map((g) => `- ${g}`).join("\n");
@@ -344,7 +350,7 @@ export function buildSchemaSystemPrompt(schemaEntry, question = "", groundingCon
     return prompt;
   }
 
-  const chosenTables = selectPrunedTables(schemaEntry, question);
+  const chosenTables = getSelectedTablesForPrompt(schemaEntry, question);
   const prunedDdl = buildCompactDdlForTables(schemaEntry, chosenTables);
   const joinBlock = buildJoinPathsBlock(schemaEntry, chosenTables);
   return `${SYSTEM_BASE_INSTRUCTIONS}\nDatabase: ${schemaEntry.db_id}\nSchema:\n${prunedDdl}${joinBlock}${glossaryBlock}${sampleBlock}`;
