@@ -15,13 +15,10 @@ const MODEL_CATALOG = {
     badge: "WebLLM 0.5B",
     shortLabel: "0.5B",
   },
-  accurate: {
-    f16: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC",
-    f32: "Qwen2.5-Coder-1.5B-Instruct-q4f32_1-MLC",
-    badge: "WebLLM 1.5B",
-    shortLabel: "1.5B",
-  },
 };
+
+const CLOUD_HEALTH_TIMEOUT_MS = 2000;
+const CLOUD_REQUEST_TIMEOUT_MS = 16000;
 
 const SYSTEM_BASE_INSTRUCTIONS = [
   "You are an expert SQLite query compiler.",
@@ -67,12 +64,135 @@ export async function checkWebGpuSupport() {
 }
 
 export function getModeDescriptor(modeKey = "fast", shaderF16 = true) {
-  const cfg = MODEL_CATALOG[modeKey] || MODEL_CATALOG.fast;
+  const cfg = MODEL_CATALOG.fast;
   return {
     id: shaderF16 ? cfg.f16 : cfg.f32,
     badge: cfg.badge,
     shortLabel: cfg.shortLabel,
   };
+}
+
+export function formatCloudSourceBadge(provider) {
+  if (provider === "gemini") return "Cloud API (Gemini)";
+  if (provider === "cloudflare") return "Cloud API (CF AI)";
+  return "Cloud API";
+}
+
+export async function probeCloudApiHealth(timeoutMs = CLOUD_HEALTH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch("./api/llm/health", {
+      method: "GET",
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      return { available: false, geminiConfigured: false, cfAiBound: false };
+    }
+    const contentType = resp.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return { available: false, geminiConfigured: false, cfAiBound: false };
+    }
+    const data = await resp.json();
+    const available = Boolean(data?.ok && (data.gemini_configured || data.cf_ai_bound));
+    return {
+      available,
+      geminiConfigured: Boolean(data?.gemini_configured),
+      cfAiBound: Boolean(data?.cf_ai_bound),
+      geminiModel: data?.gemini_model || null,
+      cfModel: data?.cf_model || null,
+    };
+  } catch {
+    return { available: false, geminiConfigured: false, cfAiBound: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callCloudLlmApi({ schemaEntry, systemPrompt, userPrompt }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CLOUD_REQUEST_TIMEOUT_MS);
+  const tStart = performance.now();
+  try {
+    const resp = await fetch("./api/llm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        db_id: String(schemaEntry?.db_id || "default"),
+        is_custom: Boolean(schemaEntry?.is_custom),
+        system_prompt: systemPrompt,
+        user_prompt: userPrompt,
+      }),
+      signal: controller.signal,
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data?.sql) {
+      const msg = data?.error || `Cloud API unavailable (${resp.status})`;
+      throw new Error(msg);
+    }
+    const genMs = Number((performance.now() - tStart).toFixed(1));
+    return {
+      sql: cleanGeneratedSql(data.sql),
+      provider: data.provider || "cloudflare",
+      model: data.model || "",
+      latencyMs: Number(data.latency_ms ?? genMs),
+      fallbackUsed: Boolean(data.fallback_used),
+      genMs,
+      ttftMs: null,
+      tokensPerSec: null,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function generateSqlWithCloudApi({ schemaEntry, question }) {
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question);
+  return callCloudLlmApi({
+    schemaEntry,
+    systemPrompt,
+    userPrompt: `Question: ${question}\nSQL:`,
+  });
+}
+
+export async function repairSqlWithCloudApi({
+  schemaEntry,
+  question,
+  failedSql,
+  sqliteError,
+}) {
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question);
+  const userPrompt = [
+    `Question: ${question}`,
+    `Failed SQL: ${failedSql}`,
+    `SQLite Error: ${sqliteError}`,
+    "Fix the SQLite error using only valid schema tables and columns. Output ONLY the corrected SQL:",
+  ].join("\n");
+  return callCloudLlmApi({
+    schemaEntry,
+    systemPrompt,
+    userPrompt,
+  });
+}
+
+export async function refineSqlWithCloudApi({
+  schemaEntry,
+  question,
+  previousSql,
+  correction,
+}) {
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, `${question} ${correction}`);
+  const userPrompt = [
+    `Original Question: ${question}`,
+    `Previous SQL: ${previousSql}`,
+    `Requested Change: ${correction}`,
+    "Output ONLY the revised SQLite SQL:",
+  ].join("\n");
+  return callCloudLlmApi({
+    schemaEntry,
+    systemPrompt,
+    userPrompt,
+  });
 }
 
 export function isModelReady(modeKey) {

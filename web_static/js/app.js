@@ -15,19 +15,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js";
+} from "./sql_engine.js?v=3";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js";
+} from "./fast_path.js?v=3";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js";
+} from "./brain1_client.js?v=3";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -36,11 +36,17 @@ import {
   generateSqlWithWebLlm,
   repairSqlWithWebLlm,
   refineSqlWithWebLlm,
-} from "./llm_client.js";
+  probeCloudApiHealth,
+  formatCloudSourceBadge,
+  generateSqlWithCloudApi,
+  repairSqlWithCloudApi,
+  refineSqlWithCloudApi,
+} from "./llm_client.js?v=3";
 
 let activeDb = "university";
 let engineMode = "auto";
 let shaderF16Enabled = true;
+let cloudApiAvailable = false;
 let lastQueryState = null;
 let currentAddTab = "sqlite";
 let currentCustTab = "sql";
@@ -156,9 +162,31 @@ function setBrain1HeaderStatus(status) {
 }
 
 function getTargetLlmMode(mode = engineMode) {
-  if (mode === "accurate") return "accurate";
-  if (mode === "brain1") return null;
+  if (mode === "brain1" || mode === "cloud") return null;
   return "fast";
+}
+
+function setCloudHeaderStatus(text, stateClass) {
+  const pill = document.getElementById("cloud-status-pill");
+  if (!pill) return;
+  pill.textContent = text;
+  pill.className = `inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold border rounded-full transition ${stateClass}`;
+}
+
+async function startCloudHealthProbe() {
+  const status = await probeCloudApiHealth();
+  cloudApiAvailable = Boolean(status.available);
+  if (cloudApiAvailable) {
+    setCloudHeaderStatus(
+      "Cloud API: Ready",
+      "bg-[#C7EED8] text-[#0D5A36] border-[#A2DFBB]"
+    );
+  } else {
+    setCloudHeaderStatus(
+      "Cloud API: Local/Offline",
+      "bg-slate-100 text-slate-600 border-slate-300"
+    );
+  }
 }
 
 function setAiHeaderStatus(text, stateClass) {
@@ -471,6 +499,96 @@ function commitSuccessfulQuery(dbId, question, sql, execRes, timingMeta, cacheRe
   renderExecutionOutput(sql, execRes, timingMeta);
 }
 
+async function runCloudEscalation({ entry, question, btnText }) {
+  btnText.textContent = "CLOUD AI...";
+  const gen = await generateSqlWithCloudApi({ schemaEntry: entry, question });
+  let finalSql = gen.sql;
+  let execRes = runQuery(activeDb, finalSql, { readOnly: true });
+  let sourceLabel = formatCloudSourceBadge(gen.provider);
+  let totalGen = gen.genMs;
+
+  if (!execRes.success) {
+    btnText.textContent = "REPAIRING...";
+    const repair = await repairSqlWithCloudApi({
+      schemaEntry: entry,
+      question,
+      failedSql: finalSql,
+      sqliteError: execRes.error || "Unknown SQLite error",
+    });
+    finalSql = repair.sql;
+    execRes = runQuery(activeDb, finalSql, { readOnly: true });
+    sourceLabel = "Repair";
+    totalGen = Number((totalGen + repair.genMs).toFixed(1));
+  }
+
+  return {
+    finalSql,
+    execRes,
+    sourceLabel,
+    ttftMs: null,
+    genMs: totalGen,
+    tokensPerSec: null,
+  };
+}
+
+async function runWebLlmEscalation({ entry, question, btnText }) {
+  const llmMode = "fast";
+  const caps = await probeWebGpuCapabilities();
+  shaderF16Enabled = caps.shaderF16;
+  if (!caps.available) {
+    return { webgpuUnavailable: true };
+  }
+
+  if (!isModelReady(llmMode)) {
+    btnText.textContent = "LOADING AI...";
+    await ensureModelLoaded(llmMode);
+    resetLiveQueryTimerStart();
+  }
+  btnText.textContent = "STREAMING...";
+
+  const modeDesc = getModeDescriptor(llmMode, shaderF16Enabled);
+  const gen = await generateSqlWithWebLlm({
+    modeKey: llmMode,
+    schemaEntry: entry,
+    question,
+    onToken: (partialSql) => renderSqlPreview(partialSql, false),
+  });
+
+  let finalSql = gen.sql;
+  let execRes = runQuery(activeDb, finalSql, { readOnly: true });
+  let sourceLabel = modeDesc.badge;
+  const totalTtft = gen.ttftMs;
+  let totalGen = gen.genMs;
+  let finalTokSec = gen.tokensPerSec;
+
+  if (!execRes.success) {
+    btnText.textContent = "REPAIRING...";
+    const repair = await repairSqlWithWebLlm({
+      modeKey: llmMode,
+      schemaEntry: entry,
+      question,
+      failedSql: finalSql,
+      sqliteError: execRes.error || "Unknown SQLite error",
+      onToken: (partialSql) => renderSqlPreview(partialSql, false),
+    });
+    finalSql = repair.sql;
+    execRes = runQuery(activeDb, finalSql, { readOnly: true });
+    sourceLabel = "Repair";
+    totalGen = Number((totalGen + repair.genMs).toFixed(1));
+    finalTokSec = repair.tokensPerSec || finalTokSec;
+  }
+
+  return {
+    webgpuUnavailable: false,
+    finalSql,
+    execRes,
+    sourceLabel,
+    ttftMs: totalTtft,
+    genMs: totalGen,
+    tokensPerSec: finalTokSec,
+  };
+}
+
 async function submitQuestion(rawQuestion) {
   const question = String(rawQuestion ?? document.getElementById("query-input").value).trim();
   if (!question) return;
@@ -589,123 +707,115 @@ async function submitQuestion(rawQuestion) {
       return;
     }
 
-    const llmMode = getTargetLlmMode(engineMode) || "fast";
-    const caps = await probeWebGpuCapabilities();
-    shaderF16Enabled = caps.shaderF16;
-    if (!caps.available) {
-      if (b1Res && b1Exec && b1Exec.success) {
-        commitSuccessfulQuery(
-          activeDb,
-          question,
-          b1Res.sql,
-          b1Exec,
-          { source: "Brain #1 (Pyodide)", brain1Ms, ttftMs: null, genMs: 0, tokensPerSec: null }
-        );
-        return;
+    const preferCloud = engineMode === "cloud" || (engineMode === "auto" && cloudApiAvailable);
+    const allowWebLlmFallback = engineMode !== "brain1";
+    let escalated = null;
+    let cloudError = null;
+
+    if (preferCloud) {
+      try {
+        const cloudRes = await runCloudEscalation({ entry, question, btnText });
+        if (cloudRes.execRes.success) {
+          commitSuccessfulQuery(
+            activeDb,
+            question,
+            cloudRes.finalSql,
+            cloudRes.execRes,
+            {
+              source: cloudRes.sourceLabel,
+              brain1Ms,
+              ttftMs: cloudRes.ttftMs,
+              genMs: cloudRes.genMs,
+              tokensPerSec: cloudRes.tokensPerSec,
+            }
+          );
+          return;
+        }
+        escalated = cloudRes;
+      } catch (err) {
+        cloudError = err;
       }
-      renderExecutionOutput(
-        "-- WebGPU unavailable for WebLLM escalation.",
-        {
-          success: false,
-          columns: [],
-          rows: [],
-          rowCount: 0,
-          totalRowCount: 0,
-          truncated: false,
-          execMs: 0,
-          error: "WebGPU is unavailable in this browser. Switch to Brain #1 Only (Python WASM), Starter Queries, or SQL Console.",
-        },
-        { source: "WebGPU Missing", brain1Ms, ttftMs: null, genMs: null, tokensPerSec: null }
-      );
-      return;
     }
 
-    let finalSql = "";
-    let execRes = null;
-    let sourceLabel = "";
-    let totalTtft = null;
-    let totalGen = null;
-    let finalTokSec = null;
-
-    try {
-      if (!isModelReady(llmMode)) {
-        btnText.textContent = "LOADING AI...";
-        await ensureModelLoaded(llmMode);
-        resetLiveQueryTimerStart();
+    if (allowWebLlmFallback) {
+      try {
+        const webRes = await runWebLlmEscalation({ entry, question, btnText });
+        if (!webRes.webgpuUnavailable) {
+          if (webRes.execRes.success) {
+            commitSuccessfulQuery(
+              activeDb,
+              question,
+              webRes.finalSql,
+              webRes.execRes,
+              {
+                source: webRes.sourceLabel,
+                brain1Ms,
+                ttftMs: webRes.ttftMs,
+                genMs: webRes.genMs,
+                tokensPerSec: webRes.tokensPerSec,
+              }
+            );
+            return;
+          }
+          escalated = webRes;
+        }
+      } catch (llmErr) {
+        if (!escalated && !(b1Res && b1Exec && b1Exec.success)) {
+          throw llmErr;
+        }
       }
-      btnText.textContent = "STREAMING...";
-
-      const modeDesc = getModeDescriptor(llmMode, shaderF16Enabled);
-      const gen = await generateSqlWithWebLlm({
-        modeKey: llmMode,
-        schemaEntry: entry,
-        question,
-        onToken: (partialSql) => renderSqlPreview(partialSql, false),
-      });
-
-      finalSql = gen.sql;
-      execRes = runQuery(activeDb, finalSql, { readOnly: true });
-      sourceLabel = modeDesc.badge;
-      totalTtft = gen.ttftMs;
-      totalGen = gen.genMs;
-      finalTokSec = gen.tokensPerSec;
-
-      if (!execRes.success) {
-        btnText.textContent = "REPAIRING...";
-        const repair = await repairSqlWithWebLlm({
-          modeKey: llmMode,
-          schemaEntry: entry,
-          question,
-          failedSql: finalSql,
-          sqliteError: execRes.error || "Unknown SQLite error",
-          onToken: (partialSql) => renderSqlPreview(partialSql, false),
-        });
-        finalSql = repair.sql;
-        execRes = runQuery(activeDb, finalSql, { readOnly: true });
-        sourceLabel = "Repair";
-        totalGen = Number((totalGen + repair.genMs).toFixed(1));
-        finalTokSec = repair.tokensPerSec || finalTokSec;
-      }
-    } catch (llmErr) {
-      if (b1Res && b1Exec && b1Exec.success) {
-        commitSuccessfulQuery(
-          activeDb,
-          question,
-          b1Res.sql,
-          b1Exec,
-          { source: "Brain #1 Fallback", brain1Ms, ttftMs: null, genMs: 0, tokensPerSec: null }
-        );
-        return;
-      }
-      throw llmErr;
     }
 
-    if (!execRes.success && b1Res && b1Exec && b1Exec.success) {
+    if (b1Res && b1Exec && b1Exec.success) {
       commitSuccessfulQuery(
         activeDb,
         question,
         b1Res.sql,
         b1Exec,
-        { source: "Brain #1 Fallback", brain1Ms, ttftMs: totalTtft, genMs: totalGen, tokensPerSec: finalTokSec }
+        {
+          source: escalated || cloudError ? "Brain #1 Fallback" : "Brain #1 (Pyodide)",
+          brain1Ms,
+          ttftMs: escalated?.ttftMs ?? null,
+          genMs: escalated?.genMs ?? 0,
+          tokensPerSec: escalated?.tokensPerSec ?? null,
+        }
       );
       return;
     }
 
-    if (execRes.success) {
-      commitSuccessfulQuery(
-        activeDb,
-        question,
-        finalSql,
-        execRes,
-        { source: sourceLabel, brain1Ms, ttftMs: totalTtft, genMs: totalGen, tokensPerSec: finalTokSec }
-      );
-    } else {
+    if (escalated) {
       renderExecutionOutput(
-        finalSql,
-        execRes,
-        { source: sourceLabel, brain1Ms, ttftMs: totalTtft, genMs: totalGen, tokensPerSec: finalTokSec }
+        escalated.finalSql,
+        escalated.execRes,
+        {
+          source: escalated.sourceLabel,
+          brain1Ms,
+          ttftMs: escalated.ttftMs,
+          genMs: escalated.genMs,
+          tokensPerSec: escalated.tokensPerSec,
+        }
       );
+      return;
     }
+
+    if (cloudError) {
+      throw cloudError;
+    }
+
+    renderExecutionOutput(
+      "-- WebGPU and Cloud API unavailable for escalation.",
+      {
+        success: false,
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        totalRowCount: 0,
+        truncated: false,
+        execMs: 0,
+        error: "Neither WebGPU nor Cloud API is available for escalation. Switch to Brain #1 Only (Python WASM), Starter Queries, or SQL Console.",
+      },
+      { source: "WebGPU Missing", brain1Ms, ttftMs: null, genMs: null, tokensPerSec: null }
+    );
   } catch (err) {
     renderExecutionOutput(
       "-- Inference error",
@@ -741,8 +851,7 @@ async function submitRefinement() {
   startLiveQueryTimer();
 
   try {
-    const llmMode = getTargetLlmMode(engineMode);
-    if (!llmMode) {
+    if (engineMode === "brain1") {
       if (!isBrain1Ready()) {
         await initBrain1Worker(setBrain1HeaderStatus);
         resetLiveQueryTimerStart();
@@ -779,12 +888,74 @@ async function submitRefinement() {
       return;
     }
 
+    const refinedQuestion = `${lastQueryState.question} (${correction})`;
+    const preferCloud = engineMode === "cloud" || (engineMode === "auto" && cloudApiAvailable);
+
+    if (preferCloud) {
+      try {
+        txt.textContent = "CLOUD AI...";
+        const ref = await refineSqlWithCloudApi({
+          schemaEntry: entry,
+          question: lastQueryState.question,
+          previousSql: lastQueryState.sql,
+          correction,
+        });
+        let finalSql = ref.sql;
+        let execRes = runQuery(entry.db_id, finalSql, { readOnly: true });
+        let sourceLabel = formatCloudSourceBadge(ref.provider);
+        let totalGen = ref.genMs;
+
+        if (!execRes.success) {
+          txt.textContent = "REPAIRING...";
+          const repair = await repairSqlWithCloudApi({
+            schemaEntry: entry,
+            question: refinedQuestion,
+            failedSql: finalSql,
+            sqliteError: execRes.error || "Unknown SQLite error",
+          });
+          finalSql = repair.sql;
+          execRes = runQuery(entry.db_id, finalSql, { readOnly: true });
+          sourceLabel = "Repair";
+          totalGen = Number((totalGen + repair.genMs).toFixed(1));
+        }
+
+        if (execRes.success) {
+          commitSuccessfulQuery(
+            entry.db_id,
+            refinedQuestion,
+            finalSql,
+            execRes,
+            { source: sourceLabel, brain1Ms: null, ttftMs: null, genMs: totalGen, tokensPerSec: null },
+            false
+          );
+          input.value = "";
+          return;
+        }
+        if (engineMode === "cloud") {
+          const caps = await probeWebGpuCapabilities();
+          if (!caps.available) {
+            renderExecutionOutput(
+              finalSql,
+              execRes,
+              { source: sourceLabel, brain1Ms: null, ttftMs: null, genMs: totalGen, tokensPerSec: null }
+            );
+            return;
+          }
+        }
+      } catch (cloudErr) {
+        const caps = await probeWebGpuCapabilities();
+        if (!caps.available) {
+          throw cloudErr;
+        }
+      }
+    }
+
+    const llmMode = "fast";
     if (!isModelReady(llmMode)) {
       await ensureModelLoaded(llmMode);
       resetLiveQueryTimerStart();
     }
     const modeDesc = getModeDescriptor(llmMode, shaderF16Enabled);
-    const refinedQuestion = `${lastQueryState.question} (${correction})`;
     const ref = await refineSqlWithWebLlm({
       modeKey: llmMode,
       schemaEntry: entry,
@@ -1291,9 +1462,9 @@ function switchEngineMode(nextMode) {
   const llmTarget = getTargetLlmMode(engineMode);
   if (llmTarget) {
     startBackgroundAiLoad(llmTarget);
-  } else if (!isModelReady("fast") && !isModelReady("accurate")) {
+  } else if (!isModelReady("fast")) {
     setAiHeaderStatus(
-      "AI Standby (Brain #1 Mode)",
+      engineMode === "cloud" ? "AI 0.5B: Fallback Standby" : "AI Standby (Brain #1 Mode)",
       "bg-slate-100 text-slate-700 border-slate-300"
     );
   }
@@ -1301,6 +1472,7 @@ function switchEngineMode(nextMode) {
 
 async function init() {
   bindEvents();
+  startCloudHealthProbe().catch(() => {});
   try {
     await initSqlEngine("./data/schemas.json");
     renderSchemaSelect();

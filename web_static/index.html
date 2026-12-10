@@ -116,8 +116,11 @@
             <span id="ai-status-pill" class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-900 border border-amber-300 rounded-full">
               AI 0.5B: 0%
             </span>
+            <span id="cloud-status-pill" class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-slate-100 text-slate-600 border border-slate-300 rounded-full">
+              Cloud API: Checking
+            </span>
           </div>
-          <p class="text-xs text-slate-400 font-medium">In-Browser Python Brain #1 (Pyodide) + WebLLM (WebGPU) + sql.js WASM</p>
+          <p class="text-xs text-slate-400 font-medium">Brain #1 (Pyodide) + WebLLM 0.5B + Cloud API (Gemini 3.5 Flash-Lite + Workers AI)</p>
         </div>
       </div>
 
@@ -125,10 +128,10 @@
         <div class="inline-flex items-center bg-slate-100 rounded-full border border-slate-200 px-2.5 py-1">
           <label for="engine-mode-select" class="text-[10px] font-mono font-bold uppercase text-slate-500 mr-1.5">Engine</label>
           <select id="engine-mode-select" aria-label="Engine routing mode" class="bg-transparent text-[11px] font-extrabold text-slate-900 focus:outline-none cursor-pointer pr-1">
-            <option value="auto" selected>Auto (Brain #1 + 0.5B)</option>
+            <option value="auto" selected>Auto (Brain #1 + 0.5B + Cloud API)</option>
             <option value="brain1">Brain #1 Only (Python WASM)</option>
-            <option value="fast">Fast 0.5B</option>
-            <option value="accurate">Accurate 1.5B</option>
+            <option value="fast">Local 0.5B (WebGPU)</option>
+            <option value="cloud">Accurate Cloud API</option>
           </select>
         </div>
         <button id="btn-open-preview" class="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-full font-bold text-slate-700 transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
@@ -155,7 +158,7 @@
       SQL queries, instantly
     </h2>
     <p class="text-sm md:text-base text-slate-500 font-medium max-w-2xl mx-auto leading-relaxed">
-      Zero backend required. Deterministic AST &amp; SQL synthesizers run in Python WASM (Brain #1), while complex queries escalate live via WebGPU directly against browser SQLite.
+      Zero backend servers to rent. Deterministic AST &amp; SQL synthesizers run in Python WASM (Brain #1), with local WebLLM 0.5B and privacy-aware Cloud API escalation.
     </p>
   </section>
 
@@ -172,7 +175,7 @@
 
       <div class="md:col-span-5 bg-[#2B47FC] text-white p-6 sm:p-7 rounded-[32px] shadow-bento flex flex-col justify-between relative overflow-hidden group min-h-[360px] border-2 border-blue-800">
         <div class="space-y-2 z-10">
-          <span class="text-[11px] font-mono tracking-widest uppercase text-blue-200 font-bold block">100% Browser Brain #1 + WebLLM + sql.js</span>
+          <span class="text-[11px] font-mono tracking-widest uppercase text-blue-200 font-bold block">Brain #1 + WebLLM 0.5B + Cloud API</span>
           <h3 class="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-white leading-snug">
             Ask your database<br>in plain English
           </h3>
@@ -359,11 +362,11 @@
 
       <div class="md:col-span-4 bg-[#EAE6FE] p-6 rounded-[32px] shadow-bento border-2 border-[#D8CEFD] flex flex-col justify-between relative overflow-hidden">
         <div>
-          <span class="text-[10px] font-mono tracking-widest uppercase text-purple-900 font-bold block mb-1">WebGPU KV-Cache</span>
+          <span class="text-[10px] font-mono tracking-widest uppercase text-purple-900 font-bold block mb-1">Hybrid Local + Edge AI</span>
           <h3 class="text-xl sm:text-2xl font-serif font-bold text-purple-950 leading-snug">
-            Streaming WebLLM
+            WebLLM 0.5B &amp; Cloud
           </h3>
-          <p class="text-xs text-purple-800/80 mt-1 font-medium">2048-ctx KV prefix caching, auto shader-f16, and Cache API persistence.</p>
+          <p class="text-xs text-purple-800/80 mt-1 font-medium">2048-ctx local WebGPU + privacy-aware Gemini / Workers AI edge failover.</p>
         </div>
 
         <div class="my-4 p-3 bg-white/90 rounded-2xl border-2 border-slate-900/10 space-y-1.5 font-mono text-[11px]">
@@ -749,6 +752,6 @@ INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea
     </div>
   </div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=3"></script>
 </body>
 </html>
