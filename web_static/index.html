@@ -806,62 +806,79 @@ INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea
 
       <div class="p-6 sm:p-7 overflow-y-auto space-y-5 flex-1 bg-white text-xs text-slate-700 leading-relaxed">
         <div class="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div class="font-extrabold text-slate-900 text-sm">1. Ask a Question in Plain English</div>
-            <p class="text-slate-600 mt-0.5">Type any question inside the blue card (or click a <strong>Color Pallet</strong> swatch / <strong>Starter Query</strong>), then press <kbd class="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px]">Enter ↵</kbd> or <strong>Translate &amp; Run</strong>. Every query runs live inside an in-browser SQLite sandbox.</p>
+          <div class="space-y-1.5">
+            <div class="font-extrabold text-slate-900 text-sm">1. Ask &amp; Run</div>
+            <p class="text-slate-600">Type a plain English question in the blue card (or click a Color Pallet swatch / Starter Query), then press <kbd class="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px]">Enter ↵</kbd> or click:</p>
           </div>
+          <span class="shrink-0 inline-flex items-center space-x-1.5 px-4 py-2 bg-black text-white rounded-full font-extrabold text-[11px] tracking-wider uppercase shadow-sm">
+            <span>TRANSLATE &amp; RUN</span>
+            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+          </span>
         </div>
 
         <div>
-          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">What Each Top Button Does</h4>
+          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">Top Bar Buttons</h4>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
-              <div class="font-extrabold text-slate-900">🔍 Preview Tables</div>
-              <p class="text-slate-600 mt-1">Shows the tables, column names, and real sample rows inside the currently selected database so you know what to ask about.</p>
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
+              <span class="inline-flex items-center px-3 py-1 bg-white border border-slate-300 rounded-full font-bold text-slate-700 text-[11px] shadow-2xs">🔍 Preview Tables</span>
+              <p class="text-slate-600">Inspect tables, column names, and real sample rows in the active database.</p>
             </div>
-            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
-              <div class="font-extrabold text-slate-900">⚙️ Customize Active DB</div>
-              <p class="text-slate-600 mt-1">Run SQL <code class="font-mono text-[11px] bg-white px-1 rounded">CREATE / ALTER / INSERT</code> scripts, upload extra CSV tables, view full DDL, or add glossary notes for better SQL accuracy.</p>
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
+              <span class="inline-flex items-center px-3 py-1 bg-white border border-blue-400 text-blue-700 rounded-full font-bold text-[11px] shadow-2xs">⚙️ Customize Active DB</span>
+              <p class="text-slate-600">Run <code class="font-mono text-[11px] bg-white px-1 rounded">CREATE / ALTER / INSERT</code> SQL, add CSV tables, view DDL, or add glossary notes.</p>
             </div>
-            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
-              <div class="font-extrabold text-slate-900">+ Add Database</div>
-              <p class="text-slate-600 mt-1">Load your own <code class="font-mono text-[11px] bg-white px-1 rounded">.db</code> SQLite file, <code class="font-mono text-[11px] bg-white px-1 rounded">.csv</code> spreadsheets, or DDL script directly inside the browser.</p>
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
+              <span class="inline-flex items-center px-3 py-1 bg-white border border-slate-300 rounded-full font-bold text-slate-700 text-[11px] shadow-2xs">+ Add Database</span>
+              <p class="text-slate-600">Upload your own <code class="font-mono text-[11px] bg-white px-1 rounded">.db</code> SQLite file, <code class="font-mono text-[11px] bg-white px-1 rounded">.csv</code> files, or paste a DDL script.</p>
             </div>
-            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
-              <div class="font-extrabold text-slate-900">SQL Console</div>
-              <p class="text-slate-600 mt-1">Write and execute raw SQL commands manually on the active SQLite database without using AI translation.</p>
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
+              <span class="inline-flex items-center px-3.5 py-1 bg-slate-950 text-white rounded-full font-extrabold text-[11px] tracking-wide shadow-sm">SQL Console</span>
+              <p class="text-slate-600">Write and execute raw SQL directly on the in-browser SQLite database.</p>
             </div>
           </div>
         </div>
 
         <div>
-          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">What the Engine Modes &amp; Status Badges Mean</h4>
+          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">Engine Selector &amp; Status Badges</h4>
+          <div class="p-3.5 rounded-2xl border border-slate-200 bg-[#FBF9F5] space-y-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center bg-slate-100 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-extrabold text-slate-900">
+                <span class="text-[10px] font-mono font-bold uppercase text-slate-500 mr-1.5">Engine</span>
+                Auto (Brain #1 + 0.5B + Cloud API) ▾
+              </span>
+              <span class="text-slate-600">Tries instant Cache → Python WASM → Cloud API / Local 0.5B with 1-pass SQLite self-repair.</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
+              <span class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-full">Brain #1 Ready</span>
+              <span class="text-slate-600 mr-2">Offline Python WASM</span>
+              <span class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-full">Cloud API: Ready</span>
+              <span class="text-slate-600 mr-2">Edge AI active</span>
+              <span class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-900 border border-amber-300 rounded-full">AI 0.5B</span>
+              <span class="text-slate-600">Optional WebGPU model</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">Result Action Buttons</h4>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50">
-              <div class="font-extrabold text-emerald-950">Engine: Auto (Recommended)</div>
-              <p class="text-emerald-900/80 mt-1">Tries instant Cache &amp; Fast-Path → local Python <strong>Brain #1</strong> → <strong>Cloud API</strong> (or local WebLLM 0.5B) automatically with 1-pass SQLite error self-repair.</p>
+            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5] flex items-center gap-3">
+              <span class="shrink-0 inline-flex items-center px-3 py-1 bg-[#2B47FC] text-white rounded-full text-[11px] font-bold">✨ Refine SQL</span>
+              <span class="text-slate-600">Tweak the last SQL with follow-ups like <em>"limit 5"</em>.</span>
             </div>
-            <div class="p-3.5 rounded-2xl border border-purple-200 bg-purple-50/50">
-              <div class="font-extrabold text-purple-950">Brain #1 / Cloud API / Local 0.5B</div>
-              <p class="text-purple-900/80 mt-1"><strong>Brain #1</strong> runs offline in Python WASM. <strong>Cloud API</strong> runs fast edge SQL generation (custom DBs stay strictly on Cloudflare Workers AI). <strong>Local 0.5B</strong> uses browser WebGPU when supported.</p>
+            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5] flex items-center gap-3">
+              <span class="shrink-0 inline-flex items-center px-3 py-1 bg-white border border-slate-300 rounded-full text-[11px] font-bold text-slate-700">Copy Query</span>
+              <span class="text-slate-600">Copy the generated SQL query to clipboard.</span>
             </div>
-          </div>
-        </div>
-
-        <div>
-          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">After Running a Query</h4>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5]">
-              <div class="font-bold text-slate-900">✨ Refine SQL</div>
-              <p class="text-slate-600 mt-0.5">Type follow-ups like <em>"sort descending"</em> or <em>"limit 5"</em> under the SQL box to tweak the result.</p>
+            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5] flex items-center gap-3">
+              <span class="shrink-0 inline-flex items-center px-3 py-1 bg-blue-50 text-[#2B47FC] border border-blue-200 rounded-full text-[11px] font-bold">📊 Show Chart</span>
+              <span class="text-slate-600">Plot numeric query results as a bar chart.</span>
             </div>
-            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5]">
-              <div class="font-bold text-slate-900">📊 Show Chart &amp; CSV</div>
-              <p class="text-slate-600 mt-0.5">Visualize numeric results automatically as a chart or download the answer table as CSV.</p>
-            </div>
-            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5]">
-              <div class="font-bold text-slate-900">⏱ Live Telemetry</div>
-              <p class="text-slate-600 mt-0.5">Shows which engine generated the query, total latency, row count, and SQLite verification status.</p>
+            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5] flex items-center gap-3">
+              <span class="shrink-0 inline-flex items-center px-3 py-1 bg-slate-900 text-white rounded-full text-[11px] font-bold">Export CSV</span>
+              <span class="text-slate-600">Download the result table as a CSV file.</span>
             </div>
           </div>
         </div>
