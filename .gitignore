@@ -15,8 +15,12 @@ Thumbs.db
 checkpoints/*.pt
 checkpoints/**/*.gguf
 checkpoints/qwen_sql_writer/Modelfile
+checkpoints/qwen_qlora_data/
+checkpoints/sqale_training_progress.json
 checkpoints/*.zip
 *.zip
+spider_text_sql.csv
+merged_data.csv
 eval_logs/
 custom_databases/*.db
 !custom_databases/registry.json
