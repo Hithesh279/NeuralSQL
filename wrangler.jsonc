@@ -1,0 +1,13 @@
+{
+  "name": "neuralsql",
+  "main": "web_static/_worker.js",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "./web_static",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": {
+    "binding": "AI"
+  }
+}
