@@ -12,22 +12,23 @@ import {
   saveGlossaryNotes,
   runQuery,
   getPreviewData,
+  getSchemaGroundingContext,
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=3";
+} from "./sql_engine.js?v=4";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=3";
+} from "./fast_path.js?v=4";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=3";
+} from "./brain1_client.js?v=4";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -41,7 +42,7 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=3";
+} from "./llm_client.js?v=4";
 
 let activeDb = "university";
 let engineMode = "auto";
@@ -499,9 +500,9 @@ function commitSuccessfulQuery(dbId, question, sql, execRes, timingMeta, cacheRe
   renderExecutionOutput(sql, execRes, timingMeta);
 }
 
-async function runCloudEscalation({ entry, question, btnText }) {
+async function runCloudEscalation({ entry, question, groundingContext, btnText }) {
   btnText.textContent = "CLOUD AI...";
-  const gen = await generateSqlWithCloudApi({ schemaEntry: entry, question });
+  const gen = await generateSqlWithCloudApi({ schemaEntry: entry, question, groundingContext });
   let finalSql = gen.sql;
   let execRes = runQuery(activeDb, finalSql, { readOnly: true });
   let sourceLabel = formatCloudSourceBadge(gen.provider);
@@ -514,6 +515,7 @@ async function runCloudEscalation({ entry, question, btnText }) {
       question,
       failedSql: finalSql,
       sqliteError: execRes.error || "Unknown SQLite error",
+      groundingContext,
     });
     finalSql = repair.sql;
     execRes = runQuery(activeDb, finalSql, { readOnly: true });
@@ -531,7 +533,7 @@ async function runCloudEscalation({ entry, question, btnText }) {
   };
 }
 
-async function runWebLlmEscalation({ entry, question, btnText }) {
+async function runWebLlmEscalation({ entry, question, groundingContext, btnText }) {
   const llmMode = "fast";
   const caps = await probeWebGpuCapabilities();
   shaderF16Enabled = caps.shaderF16;
@@ -551,6 +553,7 @@ async function runWebLlmEscalation({ entry, question, btnText }) {
     modeKey: llmMode,
     schemaEntry: entry,
     question,
+    groundingContext,
     onToken: (partialSql) => renderSqlPreview(partialSql, false),
   });
 
@@ -569,6 +572,7 @@ async function runWebLlmEscalation({ entry, question, btnText }) {
       question,
       failedSql: finalSql,
       sqliteError: execRes.error || "Unknown SQLite error",
+      groundingContext,
       onToken: (partialSql) => renderSqlPreview(partialSql, false),
     });
     finalSql = repair.sql;
@@ -707,6 +711,7 @@ async function submitQuestion(rawQuestion) {
       return;
     }
 
+    const groundingContext = getSchemaGroundingContext(activeDb);
     const preferCloud = engineMode === "cloud" || (engineMode === "auto" && cloudApiAvailable);
     const allowWebLlmFallback = engineMode !== "brain1";
     let escalated = null;
@@ -714,7 +719,7 @@ async function submitQuestion(rawQuestion) {
 
     if (preferCloud) {
       try {
-        const cloudRes = await runCloudEscalation({ entry, question, btnText });
+        const cloudRes = await runCloudEscalation({ entry, question, groundingContext, btnText });
         if (cloudRes.execRes.success) {
           commitSuccessfulQuery(
             activeDb,
@@ -739,7 +744,7 @@ async function submitQuestion(rawQuestion) {
 
     if (allowWebLlmFallback) {
       try {
-        const webRes = await runWebLlmEscalation({ entry, question, btnText });
+        const webRes = await runWebLlmEscalation({ entry, question, groundingContext, btnText });
         if (!webRes.webgpuUnavailable) {
           if (webRes.execRes.success) {
             commitSuccessfulQuery(
@@ -889,6 +894,7 @@ async function submitRefinement() {
     }
 
     const refinedQuestion = `${lastQueryState.question} (${correction})`;
+    const groundingContext = getSchemaGroundingContext(entry.db_id);
     const preferCloud = engineMode === "cloud" || (engineMode === "auto" && cloudApiAvailable);
 
     if (preferCloud) {
@@ -899,6 +905,7 @@ async function submitRefinement() {
           question: lastQueryState.question,
           previousSql: lastQueryState.sql,
           correction,
+          groundingContext,
         });
         let finalSql = ref.sql;
         let execRes = runQuery(entry.db_id, finalSql, { readOnly: true });
@@ -912,6 +919,7 @@ async function submitRefinement() {
             question: refinedQuestion,
             failedSql: finalSql,
             sqliteError: execRes.error || "Unknown SQLite error",
+            groundingContext,
           });
           finalSql = repair.sql;
           execRes = runQuery(entry.db_id, finalSql, { readOnly: true });
@@ -962,6 +970,7 @@ async function submitRefinement() {
       question: lastQueryState.question,
       previousSql: lastQueryState.sql,
       correction,
+      groundingContext,
       onToken: (partialSql) => renderSqlPreview(partialSql, false),
     });
 
@@ -979,6 +988,7 @@ async function submitRefinement() {
         question: refinedQuestion,
         failedSql: finalSql,
         sqliteError: execRes.error || "Unknown SQLite error",
+        groundingContext,
         onToken: (partialSql) => renderSqlPreview(partialSql, false),
       });
       finalSql = repair.sql;

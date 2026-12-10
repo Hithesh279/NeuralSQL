@@ -551,6 +551,71 @@ export function getPreviewData(dbId, limit = 5) {
   return preview;
 }
 
+export function getSchemaGroundingContext(dbId, tableNames = null) {
+  const entry = schemaCatalog[dbId];
+  if (!entry || !sqlJsFactory) return "";
+  let db;
+  try {
+    db = ensureDatabaseConnection(dbId);
+  } catch {
+    return "";
+  }
+
+  const targetTables = (Array.isArray(tableNames) && tableNames.length > 0
+    ? tableNames
+    : Object.keys(entry.tables || {})
+  ).slice(0, 6);
+
+  const lines = [];
+  for (const tblName of targetTables) {
+    const cols = entry.tables?.[tblName]?.columns || [];
+    let res;
+    try {
+      res = db.exec(`SELECT * FROM ${quoteIdent(tblName)} LIMIT 15`);
+    } catch {
+      continue;
+    }
+    const rows = res[0]?.values || [];
+    if (rows.length === 0) continue;
+
+    const previewRow = rows[0].map((v) => {
+      if (typeof v === "string" && v.length > 36) return `${v.slice(0, 33)}...`;
+      return v;
+    });
+    lines.push(`- ${tblName} sample row: ${JSON.stringify(previewRow)}`);
+
+    for (let cIdx = 0; cIdx < cols.length; cIdx++) {
+      const [colName, colType] = cols[cIdx];
+      const upType = String(colType || "").toUpperCase();
+      if (
+        upType.includes("INT") ||
+        upType.includes("DEC") ||
+        upType.includes("FLOAT") ||
+        upType.includes("REAL") ||
+        upType.includes("NUM") ||
+        upType.includes("DATE") ||
+        upType.includes("TIME")
+      ) {
+        continue;
+      }
+      const uniq = new Set();
+      for (const r of rows) {
+        const val = r[cIdx];
+        if (typeof val === "string") {
+          const trimmed = val.trim();
+          if (trimmed && trimmed.length <= 28) {
+            uniq.add(trimmed);
+          }
+        }
+      }
+      if (uniq.size >= 1 && uniq.size <= 6) {
+        lines.push(`- ${tblName}.${colName} values: ${JSON.stringify(Array.from(uniq).sort())}`);
+      }
+    }
+  }
+  return lines.join("\n").slice(0, 2400);
+}
+
 export function getBrain1Input(dbId) {
   const entry = schemaCatalog[dbId];
   if (!entry) return null;

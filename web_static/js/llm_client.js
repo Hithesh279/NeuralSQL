@@ -146,8 +146,8 @@ async function callCloudLlmApi({ schemaEntry, systemPrompt, userPrompt }) {
   }
 }
 
-export async function generateSqlWithCloudApi({ schemaEntry, question }) {
-  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question);
+export async function generateSqlWithCloudApi({ schemaEntry, question, groundingContext = "" }) {
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question, groundingContext);
   return callCloudLlmApi({
     schemaEntry,
     systemPrompt,
@@ -160,8 +160,9 @@ export async function repairSqlWithCloudApi({
   question,
   failedSql,
   sqliteError,
+  groundingContext = "",
 }) {
-  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question);
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question, groundingContext);
   const userPrompt = [
     `Question: ${question}`,
     `Failed SQL: ${failedSql}`,
@@ -180,8 +181,9 @@ export async function refineSqlWithCloudApi({
   question,
   previousSql,
   correction,
+  groundingContext = "",
 }) {
-  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, `${question} ${correction}`);
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, `${question} ${correction}`, groundingContext);
   const userPrompt = [
     `Original Question: ${question}`,
     `Previous SQL: ${previousSql}`,
@@ -311,24 +313,41 @@ function buildCompactDdlForTables(schemaEntry, selectedTableNames) {
   return statements.join("\n");
 }
 
-export function buildSchemaSystemPrompt(schemaEntry, question = "") {
+function buildJoinPathsBlock(schemaEntry, selectedTableNames) {
+  const selectedSet = new Set(selectedTableNames);
+  const fks = schemaEntry?.foreign_keys || {};
+  const edges = [];
+  for (const tName of selectedTableNames) {
+    for (const [parentTbl, fromCol, toCol] of fks[tName] || []) {
+      if (selectedSet.has(parentTbl)) {
+        edges.push(`- ${tName}.${fromCol} = ${parentTbl}.${toCol}`);
+      }
+    }
+  }
+  return edges.length > 0 ? `\nJoin Paths:\n${edges.join("\n")}` : "";
+}
+
+export function buildSchemaSystemPrompt(schemaEntry, question = "", groundingContext = "") {
   const allNames = Object.keys(schemaEntry?.tables || {});
   const glossaryLines = (schemaEntry?.glossary || []).map((g) => `- ${g}`).join("\n");
   const glossaryBlock = glossaryLines ? `\nGlossary:\n${glossaryLines}` : "";
+  const sampleBlock = groundingContext ? `\nSample Rows & Categorical Values:\n${groundingContext}` : "";
 
   if (allNames.length <= 6) {
-    const cacheKey = `${schemaEntry.db_id}|${schemaEntry.ddl}|${glossaryBlock}`;
+    const joinBlock = buildJoinPathsBlock(schemaEntry, allNames);
+    const cacheKey = `${schemaEntry.db_id}|${schemaEntry.ddl}|${joinBlock}|${glossaryBlock}|${sampleBlock}`;
     if (staticPromptCache.has(cacheKey)) {
       return staticPromptCache.get(cacheKey);
     }
-    const prompt = `${SYSTEM_BASE_INSTRUCTIONS}\nDatabase: ${schemaEntry.db_id}\nSchema:\n${compactDdlText(schemaEntry.ddl)}${glossaryBlock}`;
+    const prompt = `${SYSTEM_BASE_INSTRUCTIONS}\nDatabase: ${schemaEntry.db_id}\nSchema:\n${compactDdlText(schemaEntry.ddl)}${joinBlock}${glossaryBlock}${sampleBlock}`;
     staticPromptCache.set(cacheKey, prompt);
     return prompt;
   }
 
   const chosenTables = selectPrunedTables(schemaEntry, question);
   const prunedDdl = buildCompactDdlForTables(schemaEntry, chosenTables);
-  return `${SYSTEM_BASE_INSTRUCTIONS}\nDatabase: ${schemaEntry.db_id}\nSchema:\n${prunedDdl}${glossaryBlock}`;
+  const joinBlock = buildJoinPathsBlock(schemaEntry, chosenTables);
+  return `${SYSTEM_BASE_INSTRUCTIONS}\nDatabase: ${schemaEntry.db_id}\nSchema:\n${prunedDdl}${joinBlock}${glossaryBlock}${sampleBlock}`;
 }
 
 function buildEngineConfig(onProgress) {
@@ -513,10 +532,11 @@ export async function generateSqlWithWebLlm({
   modeKey,
   schemaEntry,
   question,
+  groundingContext = "",
   onToken,
   onProgress,
 }) {
-  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question);
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question, groundingContext);
   const messages = [
     { role: "system", content: systemPrompt },
     { role: "user", content: `Question: ${question}\nSQL:` },
@@ -530,9 +550,10 @@ export async function repairSqlWithWebLlm({
   question,
   failedSql,
   sqliteError,
+  groundingContext = "",
   onToken,
 }) {
-  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question);
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, question, groundingContext);
   const messages = [
     { role: "system", content: systemPrompt },
     {
@@ -554,10 +575,11 @@ export async function refineSqlWithWebLlm({
   question,
   previousSql,
   correction,
+  groundingContext = "",
   onToken,
   onProgress,
 }) {
-  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, `${question} ${correction}`);
+  const systemPrompt = buildSchemaSystemPrompt(schemaEntry, `${question} ${correction}`, groundingContext);
   const messages = [
     { role: "system", content: systemPrompt },
     {
