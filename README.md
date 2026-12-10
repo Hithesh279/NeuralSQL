@@ -1,10 +1,13 @@
-# Local Dual-Brain Text-to-SQL Engine (v2.0)
+# Dual-Brain & Edge Text-to-SQL Engine (v2.0)
 
-A 100% local & offline Text-to-SQL engine built with **Python**, **PyTorch**, **sqlglot**, **FastAPI**, **Ollama (`qwen-sql-writer`)**, and **SQLite**.
+A multi-runtime Text-to-SQL engine built with **Python**, **PyTorch**, **sqlglot**, **FastAPI**, **Ollama (`qwen-sql-writer`)**, **Pyodide + WebLLM + `sql.js`**, and **Cloudflare Pages (`_worker.js`)**.
 
-- **Zero Cloud / External API Keys**: Runs completely offline on local CPU + Ollama (`127.0.0.1:11434`).
+- **Three Deployment Modes**:
+  1. **Local Dual-Brain Offline (`server.py` / `app.py`)**: Zero cloud/external API keys — runs completely offline on local CPU + Ollama (`127.0.0.1:11434`).
+  2. **Cloudflare Pages Static + Edge (`web_static/` + `web_static/_worker.js`)**: Zero backend servers to rent — runs `sql.js` WASM, **Brain #1** (Pyodide), **WebLLM 0.5B** (WebGPU), and privacy-aware **Cloud API** failover (`gemini-3.5-flash-lite` for built-in DBs + Cloudflare Workers AI `@cf/qwen/qwen2.5-coder-32b-instruct` / `@cf/openai/gpt-oss-20b` for custom uploads and fallback).
+  3. **Render Free Lite (`render.yaml` + `requirements-deploy.txt`)**: Lean FastAPI public sandbox (`PUBLIC_MODE=1`, `BRAIN1_ONLY=1`, `SKIP_TORCH=1`, ~138 MB RSS) with sliding-window rate limits, bounded streaming uploads, and SQLite authorizer hardening.
 - **Dual-Brain Hybrid Architecture**:
-  - **Brain #1**: From-scratch PyTorch Relation-Aware AST Encoder/Decoder (`checkpoints/best_model.pt`) paired with grammar masking and deterministic AST/template synthesizers.
+  - **Brain #1**: From-scratch PyTorch Relation-Aware AST Encoder/Decoder (`checkpoints/best_model.pt`) paired with grammar masking and deterministic AST/template synthesizers (`ast_grammar.py`, `synthesizers.py`).
   - **Brain #2**: Offline quantized `Qwen-2.5-Coder-1.5B-SQL-Writer` (`Q4_K_M` GGUF via Ollama) triggered via complexity/audit escalation and Candidate-#0 Consensus execution voting with Pass-2 `-- PLAN:` SQLite self-repair.
 - **Modular Inference Pipeline**: Split cleanly into [router.py](router.py), [sandbox_audit.py](sandbox_audit.py), [synthesizers.py](synthesizers.py), and [inference.py](inference.py) with full backward-compatible re-exports.
 
@@ -45,8 +48,22 @@ python app.py --cli         # Interactive terminal console
 python demo.py --db hr --prompt "Find the name and salary of employees with salary greater than 50000"
 ```
 
+### Cloudflare Pages Static + Edge Deployment (`web_static/`)
+Run locally with Wrangler or deploy `web_static/` directly to Cloudflare Pages:
+```bash
+python export_assets.py                       # Regenerate web_static/data/schemas.json & web_static/py/
+npx wrangler pages dev web_static --ai=AI     # Local Pages dev with Workers AI binding (http://localhost:8788)
+```
+- **Build settings**: Build command *(blank)*, Build output directory `web_static`.
+- **Bindings & Secrets**: Add a Workers AI binding named `AI` in Pages **Settings -> Functions -> Bindings**; optionally add `GEMINI_API_KEY` in **Settings -> Environment variables** (`is_custom: true` uploads always skip Gemini and route strictly to Workers AI).
+- **Routing Order**: `Starter SQL` -> `localStorage LRU Cache` -> `JS Fast-Path` -> `Brain #1 (Pyodide)` -> `Cloud API` / `WebLLM 0.5B` (+ 1-pass SQLite repair & Brain #1 fallback), grounded with the active database's DDL, foreign-key join paths, glossary notes, and live `sql.js` sample rows/values.
+
+### Render Free Lite Deployment (`render.yaml`)
+Uses `requirements-deploy.txt` with `PUBLIC_MODE=1`, `BRAIN1_ONLY=1`, and `SKIP_TORCH=1` (`uvicorn server:app --host 0.0.0.0 --port $PORT`, health check `/api/health`).
+
 ### Automated Test & Natural-English Benchmarks
 ```bash
+node tests/test_worker.mjs                    # 12 unit/mock tests for Cloudflare Pages _worker.js
 python test_suite.py --quick                  # 500 gold checks + 29 unit/security tests + AST/core suites
 python test_suite.py --fast                   # 500-testcase structured benchmark (150 Easy, 175 Medium, 175 Very Advanced)
 python eval_250_natural_v2.py --require-qwen  # 250-sample disjoint Natural-English v2 suite (Strict + Relaxed-Proj EX)
@@ -89,17 +106,20 @@ python eval_250_natural.py --require-qwen     # 250-sample Natural-English v1 su
 | `inference.py` | `BeamHypothesis`, `get_grammar_mask`, `BeamSearchDecoder` orchestration, and backward-compatible re-exports from `router`, `sandbox_audit`, and `synthesizers` |
 | `qwen_helper.py` | Offline quantized `Qwen-2.5-Coder-1.5B-SQL-Writer` helper via Ollama with schema/glossary prompting, AST checks, `-- PLAN:` Pass-2 repair, Candidate-#0 execution voting, and `/api/refine` |
 | `schema_descriptions.json` | Semantic domain glossary stitched into `qwen_helper.py` prompts for the 9 built-in SQLite databases |
-| `server.py` / `static/index.html` | FastAPI backend (`/api/health`, `/api/schemas`, `/api/query`, `/api/refine`, `/api/database/*`, `/api/custom-sql`) and interactive SPA frontend |
+| `server.py` / `static/index.html` | FastAPI backend (`/api/health`, `/api/schemas`, `/api/query`, `/api/refine`, `/api/database/*`, `/api/custom-sql`) with `PUBLIC_MODE=1` rate-limiting, streaming upload caps, and SPA frontend |
+| `web_static/` / `web_static/_worker.js` | Cloudflare Pages static app (`sql.js`, Pyodide Brain #1, WebLLM 0.5B) + Advanced Mode Edge Worker (`GET /api/llm/health`, `POST /api/llm` Gemini + Workers AI failover) |
+| `export_assets.py` | Exports the 9 built-in SQLite DDLs, seeds, glossaries, starter queries (`web_static/data/schemas.json`), and Brain #1 Pyodide bundle (`web_static/py/`) |
+| `render.yaml` / `requirements-deploy.txt` | Render Free Lite deployment manifest and lean dependency pins (`SKIP_TORCH=1`, `BRAIN1_ONLY=1`, `PUBLIC_MODE=1`) |
 | `app.py` / `demo.py` | Streamlit interactive web UI, terminal REPL (`--cli`), and single-prompt CLI demo |
-| `database.py` | Built-in 9 relational SQLite schemas + seed data, custom SQLite/CSV import, URI `?mode=ro` read-only runner, and `row_cap=200` interactive query cap |
+| `database.py` | Built-in 9 relational SQLite schemas + seed data, custom SQLite/CSV import, URI `?mode=ro` read-only runner, SQLite authorizer (`PUBLIC_MODE=1`), and `row_cap=200` interactive query cap |
 | `preprocessor.py` | Positional delexicalization, numeric/unit idioms, `NATURAL_SYNONYM_STEMS`, fuzzy schema linking, and `TokenizerVocab` |
 | `ast_grammar.py` / `model.py` | `sqlglot` AST compiler/decompiler, FK shortest-path BFS, Relation-Aware Transformer Encoder, and 4-Head AST Decoder |
 | `data_generator.py` / `train*.py` | Synthetic data & multi-task training scripts (`train.py`, `train_datasets.py`, `train_sqale.py`, `train_qwen_qlora.py`, `Qwen_SQL_Writer_Kaggle_QLoRA.ipynb`) |
-| `test_suite.py` / `eval_250_natural*.py` | 29 unit/security tests, 15 AST round-trip & core suites, 500-testcase structured benchmark, and 250-sample natural-English v1/v2 evaluators |
+| `test_suite.py` / `tests/test_worker.mjs` / `eval_250_natural*.py` | 29 Python unit/security tests, 12 `_worker.js` mock tests, 15 AST round-trip & core suites, 500-testcase structured benchmark, and 250-sample natural-English v1/v2 evaluators |
 
 ---
 
 ## 6. Repository & Offline Demo Notes
 
-- **Large Checkpoints (`.gitignore`)**: `checkpoints/best_model.pt` (~110 MiB / `115,091,091` bytes) and `checkpoints/qwen_sql_writer/Qwen-2.5-Coder-1.5B-SQL-Writer.Q4_K_M.gguf` (~940 MiB / `986,048,160` bytes) exceed GitHub's 100 MB push limit and are excluded via `.gitignore` (`checkpoints/*.pt`, `checkpoints/**/*.gguf`); distribute them separately (e.g., Git LFS, GitHub Releases, or Hugging Face) when cloning to a fresh machine.
-- **Strict Air-Gapped UI**: Dual-Brain inference, Ollama, and SQLite execution run 100% locally offline. [static/index.html](static/index.html) loads Tailwind CSS, Highlight.js, and Google Fonts from CDNs; in a completely disconnected environment without vendoring those assets locally, use `streamlit run app.py` or `python app.py --cli`.
+- **Large Checkpoints & Local Secrets (`.gitignore`)**: `checkpoints/best_model.pt` (~110 MiB / `115,091,091` bytes), `checkpoints/qwen_sql_writer/Qwen-2.5-Coder-1.5B-SQL-Writer.Q4_K_M.gguf` (~940 MiB / `986,048,160` bytes), `checkpoints/qwen_sql_writer/Modelfile`, and `.dev.vars` / `.wrangler/` are excluded via `.gitignore`; distribute model checkpoints separately (e.g., Git LFS, GitHub Releases, or Hugging Face) when cloning to a fresh machine for local Dual-Brain mode.
+- **Strict Air-Gapped UI**: Local Dual-Brain inference, Ollama, and SQLite execution run 100% offline. [static/index.html](static/index.html) and [web_static/index.html](web_static/index.html) load Tailwind CSS, Highlight.js, and Google Fonts from CDNs (and `web_static/` loads Pyodide/`sql.js`/`@mlc-ai/web-llm` from CDNs); in a completely disconnected environment, use `streamlit run app.py` or `python app.py --cli`.
