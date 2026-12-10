@@ -750,30 +750,45 @@ INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea
   </div>
 
   <div id="modal-webgpu-help" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-[32px] shadow-2xl max-w-lg w-full overflow-hidden border-2 border-slate-900/10 animate-modal">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
       <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
         <div>
-          <h3 class="text-xl font-serif font-bold text-slate-900">Local WebGPU 0.5B Unavailable</h3>
-          <p class="text-xs text-slate-500 font-medium">Browsers do not provide a permission popup for WebGPU</p>
+          <div class="flex items-center space-x-2">
+            <span class="px-2.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 rounded-full uppercase tracking-wider">WebGPU Setup</span>
+            <h3 class="text-xl font-serif font-bold text-slate-900">Enable WebGPU for Qwen 0.5B</h3>
+          </div>
+          <p class="text-xs text-slate-500 font-medium mt-0.5">Shown only when WebGPU is unavailable in your browser</p>
         </div>
-        <button id="modal-webgpu-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+        <button id="modal-webgpu-close" aria-label="Close WebGPU guide" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
-      <div class="p-6 space-y-3 text-xs text-slate-700 leading-relaxed">
+      <div class="p-6 overflow-y-auto space-y-3.5 text-xs text-slate-700 leading-relaxed flex-1 bg-white">
         <p id="modal-webgpu-reason" class="font-semibold text-slate-800">
-          Your browser or GPU driver did not expose a WebGPU adapter, so local in-browser 0.5B weights cannot run on this device.
+          Your browser or GPU driver did not expose a WebGPU adapter, so local in-browser Qwen 0.5B weights cannot run yet.
         </p>
-        <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5 font-medium text-slate-700">
-          <div class="font-bold text-slate-900">How to enable WebGPU in Chrome / Edge:</div>
-          <div>1. Open <code class="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-[11px]">chrome://settings/system</code> and turn ON <strong>Use graphics acceleration when available</strong>.</div>
-          <div>2. On laptops, plug in power or turn off Battery Saver if the GPU adapter is throttled.</div>
-          <div>3. Relaunch the browser and reload this page.</div>
+        <div class="space-y-2.5">
+          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
+            <div class="font-extrabold text-slate-900">Step 1: Turn ON Graphics Acceleration in Chrome</div>
+            <p class="text-slate-600">Open a new tab, go to <code class="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px] select-all">chrome://settings/system</code>, and turn ON <strong>Use graphics acceleration when available</strong>.</p>
+          </div>
+          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
+            <div class="font-extrabold text-slate-900">Step 2: Enable Chrome WebGPU Flag</div>
+            <p class="text-slate-600">Open <code class="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px] select-all">chrome://flags/#enable-unsafe-webgpu</code> and set it to <strong>Enabled</strong> (on Linux/older GPUs, also enable <code class="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px] select-all">chrome://flags/#enable-vulkan</code>).</p>
+          </div>
+          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
+            <div class="font-extrabold text-slate-900">Step 3: Check Laptop Power &amp; GPU Status</div>
+            <p class="text-slate-600">Plug in power or turn off Battery Saver so Windows does not disable the GPU adapter. You can verify WebGPU status at <code class="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px] select-all">chrome://gpu</code> (look for <strong>WebGPU: Hardware accelerated</strong>).</p>
+          </div>
+          <div class="p-3.5 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-1">
+            <div class="font-extrabold text-slate-900">Step 4: Relaunch Chrome &amp; Select Local 0.5B</div>
+            <p class="text-slate-600">Click <strong>Relaunch</strong> in Chrome, reload this page, and choose <strong>Local 0.5B (WebGPU)</strong> in the Engine selector to download and run Qwen 0.5B locally.</p>
+          </div>
         </div>
         <p class="text-[11px] text-slate-500">
-          All queries still work right now via <strong>Brain #1 (Pyodide)</strong> and <strong>Cloud API</strong> without WebGPU.
+          Don't want to change Chrome settings? Every query already works right now via <strong>Brain #1 (Python WASM)</strong> and <strong>Cloud API</strong> without WebGPU.
         </p>
       </div>
       <div class="px-7 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2">
@@ -896,6 +911,6 @@ INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=7"></script>
+  <script type="module" src="./js/app.js?v=8"></script>
 </body>
 </html>

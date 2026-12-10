@@ -1540,8 +1540,13 @@ function bindEvents() {
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !document.getElementById("modal-guide").classList.contains("hidden")) {
-      closeGuideModal();
+    if (e.key === "Escape") {
+      if (!document.getElementById("modal-guide").classList.contains("hidden")) {
+        closeGuideModal();
+      }
+      if (!document.getElementById("modal-webgpu-help").classList.contains("hidden")) {
+        document.getElementById("modal-webgpu-help").classList.add("hidden");
+      }
     }
   });
 }
