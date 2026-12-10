@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=6";
+} from "./sql_engine.js?v=7";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=6";
+} from "./fast_path.js?v=7";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=6";
+} from "./brain1_client.js?v=7";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,7 +43,9 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=6";
+} from "./llm_client.js?v=7";
+
+const GUIDE_HIDE_STORAGE_KEY = "neuralsql_hide_guide_on_load";
 
 let activeDb = "university";
 let engineMode = "auto";
@@ -1426,6 +1428,20 @@ function bindEvents() {
     switchEngineMode(e.target.value);
   });
 
+  document.getElementById("btn-open-guide").addEventListener("click", openGuideModal);
+  document.getElementById("modal-guide-close").addEventListener("click", closeGuideModal);
+  document.getElementById("btn-guide-start").addEventListener("click", closeGuideModal);
+  document.getElementById("chk-guide-dont-show").addEventListener("change", (e) => {
+    try {
+      if (e.target.checked) {
+        localStorage.setItem(GUIDE_HIDE_STORAGE_KEY, "1");
+      } else {
+        localStorage.removeItem(GUIDE_HIDE_STORAGE_KEY);
+      }
+    } catch {
+    }
+  });
+
   document.getElementById("btn-open-preview").addEventListener("click", openPreviewModal);
   document.getElementById("modal-close").addEventListener("click", () => {
     document.getElementById("modal-preview").classList.add("hidden");
@@ -1515,12 +1531,56 @@ function bindEvents() {
   });
 
   window.addEventListener("click", (e) => {
+    if (e.target === document.getElementById("modal-guide")) closeGuideModal();
     if (e.target === document.getElementById("modal-preview")) document.getElementById("modal-preview").classList.add("hidden");
     if (e.target === document.getElementById("modal-add-db")) document.getElementById("modal-add-db").classList.add("hidden");
     if (e.target === document.getElementById("modal-customize-db")) document.getElementById("modal-customize-db").classList.add("hidden");
     if (e.target === document.getElementById("modal-sql-console")) document.getElementById("modal-sql-console").classList.add("hidden");
     if (e.target === document.getElementById("modal-webgpu-help")) document.getElementById("modal-webgpu-help").classList.add("hidden");
   });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !document.getElementById("modal-guide").classList.contains("hidden")) {
+      closeGuideModal();
+    }
+  });
+}
+
+function shouldAutoShowGuide() {
+  try {
+    return localStorage.getItem(GUIDE_HIDE_STORAGE_KEY) !== "1";
+  } catch {
+    return true;
+  }
+}
+
+function openGuideModal() {
+  const modal = document.getElementById("modal-guide");
+  const chk = document.getElementById("chk-guide-dont-show");
+  if (chk) {
+    try {
+      chk.checked = localStorage.getItem(GUIDE_HIDE_STORAGE_KEY) === "1";
+    } catch {
+      chk.checked = false;
+    }
+  }
+  if (modal) modal.classList.remove("hidden");
+}
+
+function closeGuideModal() {
+  const modal = document.getElementById("modal-guide");
+  const chk = document.getElementById("chk-guide-dont-show");
+  if (chk) {
+    try {
+      if (chk.checked) {
+        localStorage.setItem(GUIDE_HIDE_STORAGE_KEY, "1");
+      } else {
+        localStorage.removeItem(GUIDE_HIDE_STORAGE_KEY);
+      }
+    } catch {
+    }
+  }
+  if (modal) modal.classList.add("hidden");
 }
 
 function switchAddOpen() {
@@ -1547,6 +1607,9 @@ function switchEngineMode(nextMode) {
 
 async function init() {
   bindEvents();
+  if (shouldAutoShowGuide()) {
+    openGuideModal();
+  }
   const cloudProbePromise = startCloudHealthProbe().catch(() => {});
   try {
     await initSqlEngine("./data/schemas.json");

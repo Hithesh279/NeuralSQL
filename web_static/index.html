@@ -134,6 +134,9 @@
             <option value="cloud">Accurate Cloud API</option>
           </select>
         </div>
+        <button id="btn-open-guide" type="button" class="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#2B47FC] rounded-full font-bold transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
+          📖 How to Use
+        </button>
         <button id="btn-open-preview" class="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-full font-bold text-slate-700 transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
           🔍 Preview Tables
         </button>
@@ -195,12 +198,6 @@
         </div>
 
         <div class="absolute -right-6 -bottom-6 w-52 h-52 rounded-full border-2 border-white/20 bg-blue-500/20 pointer-events-none"></div>
-        <div class="hidden 2xl:flex absolute right-6 top-8 w-14 h-14 rounded-full border-2 border-black bg-white text-slate-900 items-center justify-center font-bold text-xs shadow-md pointer-events-none">
-          🎓 CS
-        </div>
-        <div class="hidden 2xl:flex absolute right-6 bottom-6 w-12 h-12 rounded-full border-2 border-black bg-[#C7EED8] text-[#0D5A36] items-center justify-center font-bold text-xs shadow-md pointer-events-none">
-          💰 125k
-        </div>
 
         <div class="z-10 pt-2">
           <button id="btn-submit" class="w-full sm:w-auto px-7 py-3 bg-black hover:bg-slate-900 text-white rounded-full font-extrabold text-xs tracking-wider uppercase transition shadow-pill flex items-center justify-center space-x-2 hover:-translate-y-0.5 active:translate-y-0">
@@ -790,6 +787,98 @@ INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=6"></script>
+  <div id="modal-guide" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-[32px] shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
+      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="px-2.5 py-0.5 text-[10px] font-bold bg-[#2B47FC] text-white rounded-full uppercase tracking-wider">Quick Guide</span>
+            <h3 class="text-xl font-serif font-bold text-slate-900">How to Use NeuralSQL</h3>
+          </div>
+          <p class="text-xs text-slate-500 font-medium mt-0.5">What each button, engine mode, and status badge does</p>
+        </div>
+        <button id="modal-guide-close" aria-label="Close guide" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-6 sm:p-7 overflow-y-auto space-y-5 flex-1 bg-white text-xs text-slate-700 leading-relaxed">
+        <div class="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="font-extrabold text-slate-900 text-sm">1. Ask a Question in Plain English</div>
+            <p class="text-slate-600 mt-0.5">Type any question inside the blue card (or click a <strong>Color Pallet</strong> swatch / <strong>Starter Query</strong>), then press <kbd class="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px]">Enter ↵</kbd> or <strong>Translate &amp; Run</strong>. Every query runs live inside an in-browser SQLite sandbox.</p>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">What Each Top Button Does</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+              <div class="font-extrabold text-slate-900">🔍 Preview Tables</div>
+              <p class="text-slate-600 mt-1">Shows the tables, column names, and real sample rows inside the currently selected database so you know what to ask about.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+              <div class="font-extrabold text-slate-900">⚙️ Customize Active DB</div>
+              <p class="text-slate-600 mt-1">Run SQL <code class="font-mono text-[11px] bg-white px-1 rounded">CREATE / ALTER / INSERT</code> scripts, upload extra CSV tables, view full DDL, or add glossary notes for better SQL accuracy.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+              <div class="font-extrabold text-slate-900">+ Add Database</div>
+              <p class="text-slate-600 mt-1">Load your own <code class="font-mono text-[11px] bg-white px-1 rounded">.db</code> SQLite file, <code class="font-mono text-[11px] bg-white px-1 rounded">.csv</code> spreadsheets, or DDL script directly inside the browser.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+              <div class="font-extrabold text-slate-900">SQL Console</div>
+              <p class="text-slate-600 mt-1">Write and execute raw SQL commands manually on the active SQLite database without using AI translation.</p>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">What the Engine Modes &amp; Status Badges Mean</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50">
+              <div class="font-extrabold text-emerald-950">Engine: Auto (Recommended)</div>
+              <p class="text-emerald-900/80 mt-1">Tries instant Cache &amp; Fast-Path → local Python <strong>Brain #1</strong> → <strong>Cloud API</strong> (or local WebLLM 0.5B) automatically with 1-pass SQLite error self-repair.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl border border-purple-200 bg-purple-50/50">
+              <div class="font-extrabold text-purple-950">Brain #1 / Cloud API / Local 0.5B</div>
+              <p class="text-purple-900/80 mt-1"><strong>Brain #1</strong> runs offline in Python WASM. <strong>Cloud API</strong> runs fast edge SQL generation (custom DBs stay strictly on Cloudflare Workers AI). <strong>Local 0.5B</strong> uses browser WebGPU when supported.</p>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-500 mb-2.5">After Running a Query</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5]">
+              <div class="font-bold text-slate-900">✨ Refine SQL</div>
+              <p class="text-slate-600 mt-0.5">Type follow-ups like <em>"sort descending"</em> or <em>"limit 5"</em> under the SQL box to tweak the result.</p>
+            </div>
+            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5]">
+              <div class="font-bold text-slate-900">📊 Show Chart &amp; CSV</div>
+              <p class="text-slate-600 mt-0.5">Visualize numeric results automatically as a chart or download the answer table as CSV.</p>
+            </div>
+            <div class="p-3 rounded-2xl border border-slate-200 bg-[#FBF9F5]">
+              <div class="font-bold text-slate-900">⏱ Live Telemetry</div>
+              <p class="text-slate-600 mt-0.5">Shows which engine generated the query, total latency, row count, and SQLite verification status.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-7 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <label class="inline-flex items-center space-x-2 text-xs text-slate-600 font-medium cursor-pointer select-none">
+          <input id="chk-guide-dont-show" type="checkbox" class="rounded border-slate-300 text-[#2B47FC] focus:ring-[#2B47FC]">
+          <span>Don't show automatically on next visit</span>
+        </label>
+        <button id="btn-guide-start" type="button" class="px-6 py-2.5 text-xs font-extrabold text-white bg-[#2B47FC] hover:bg-blue-700 rounded-full transition shadow-md">
+          Got it, Start Querying →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js?v=7"></script>
 </body>
 </html>
