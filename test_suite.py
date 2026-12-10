@@ -589,6 +589,52 @@ class TestExtendedDomainsAndRegressionFixes(unittest.TestCase):
             del_csv = client.delete("/api/database/csv_tmp_audit")
             self.assertEqual(del_csv.status_code, 200)
 
+            missing_ddl = client.get("/api/database/nonexistent/ddl")
+            self.assertEqual(missing_ddl.status_code, 404)
+
+            class _FakeClient:
+                host = "127.0.0.1"
+
+            class _FakeReq:
+                def __init__(self, xff):
+                    self.headers = {"x-forwarded-for": xff} if xff else {}
+                    self.client = _FakeClient()
+
+            self.assertEqual(server._get_client_ip(_FakeReq("9.9.9.9, 198.51.100.7, 10.0.0.5")), "198.51.100.7")
+            self.assertEqual(server._get_client_ip(_FakeReq("10.0.0.1, 127.0.0.1")), "127.0.0.1")
+
+            prev_public = os.environ.get("PUBLIC_MODE")
+            os.environ["PUBLIC_MODE"] = "1"
+            try:
+                pub_conn = database.get_populated_database("hr", read_only=True)
+                try:
+                    ok_list, _, _, err_list = database.execute_query(pub_conn, "PRAGMA database_list", read_only=True)
+                    self.assertFalse(ok_list)
+                    self.assertIn("not authorized", (err_list or "").lower())
+
+                    ok_ws, _, _, err_ws = database.execute_query(pub_conn, "PRAGMA writable_schema = ON", read_only=True)
+                    self.assertFalse(ok_ws)
+                    self.assertIn("not authorized", (err_ws or "").lower())
+
+                    ok_ti, _, rows_ti, err_ti = database.execute_query(pub_conn, "PRAGMA table_info(employees)", read_only=True)
+                    self.assertTrue(ok_ti, err_ti)
+                    self.assertGreater(len(rows_ti), 0)
+                finally:
+                    pub_conn.close()
+
+                oversize_csv = b"id,val\n" + (b"1,abcdef\n" * 650000)
+                over_res = client.post(
+                    "/api/database/upload-csv",
+                    data={"db_id": "too_big_csv"},
+                    files={"files": ("big.csv", oversize_csv, "text/csv")},
+                )
+                self.assertEqual(over_res.status_code, 413)
+            finally:
+                if prev_public is None:
+                    os.environ.pop("PUBLIC_MODE", None)
+                else:
+                    os.environ["PUBLIC_MODE"] = prev_public
+
     def test_frontier_capabilities(self):
         from data_generator import SCHEMAS
 

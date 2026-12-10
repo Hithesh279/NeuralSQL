@@ -7,6 +7,7 @@ Features:
 """
 
 import io
+import ipaddress
 import os
 import re
 import time
@@ -147,12 +148,37 @@ app.add_middleware(
 )
 
 
+_UPLOAD_CHUNK_BYTES = 65536
+_PROXY_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("::/128"),
+)
+
+
+def _is_proxy_ip(raw_ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(raw_ip)
+        return any(addr in net for net in _PROXY_NETS)
+    except ValueError:
+        return True
+
+
 def _get_client_ip(request: Request) -> str:
     fwd = request.headers.get("x-forwarded-for", "").strip()
     if fwd:
-        first_ip = fwd.split(",")[0].strip()
-        if first_ip:
-            return first_ip
+        hops = [part.strip() for part in fwd.split(",") if part.strip()]
+        for hop in reversed(hops):
+            if not _is_proxy_ip(hop):
+                return hop
     return request.client.host if request.client else "unknown"
 
 
@@ -443,6 +469,7 @@ async def get_schemas(request: Request):
 @app.get("/api/sample-data/{db_name}")
 async def get_sample_data(db_name: str, request: Request):
     """Returns top seed records for all tables in the specified database."""
+    _enforce_rate_limit(request)
     custom_dir = _session_custom_dir(request, create=False)
     all_schemas = get_all_schemas(custom_dir=custom_dir)
     target_db = "university" if db_name == "auto" else db_name
@@ -492,6 +519,29 @@ def _parse_notes_field(raw_notes: Optional[str]) -> Optional[List[str]]:
     return [line.strip() for line in raw_s.splitlines() if line.strip()]
 
 
+async def _read_upload_chunks(
+    upload: UploadFile,
+    max_file_bytes: Optional[int],
+    file_limit_msg: str,
+    remaining_total_bytes: Optional[int] = None,
+    total_limit_msg: Optional[str] = None,
+) -> bytes:
+    """Streams an uploaded file in 64 KB chunks and aborts with HTTP 413 on size overflow."""
+    chunks: List[bytes] = []
+    file_bytes = 0
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        file_bytes += len(chunk)
+        if max_file_bytes is not None and file_bytes > max_file_bytes:
+            raise HTTPException(status_code=413, detail=file_limit_msg)
+        if remaining_total_bytes is not None and file_bytes > remaining_total_bytes:
+            raise HTTPException(status_code=413, detail=total_limit_msg or file_limit_msg)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @app.post("/api/database/upload-sqlite")
 async def upload_sqlite_db(
     request: Request,
@@ -507,14 +557,15 @@ async def upload_sqlite_db(
     temp_path = None
     try:
         clean_id = validate_db_id(db_id)
-        content = await file.read()
+        max_bytes = PUBLIC_MAX_SQLITE_BYTES if public else MAX_SQLITE_UPLOAD_BYTES
+        limit_msg = (
+            "Uploaded SQLite file exceeds 10 MB public sandbox limit."
+            if public
+            else "Uploaded SQLite file exceeds 50 MB limit."
+        )
+        content = await _read_upload_chunks(file, max_bytes, limit_msg)
         if not content:
             raise ValueError("Uploaded SQLite file is empty.")
-        max_bytes = PUBLIC_MAX_SQLITE_BYTES if public else MAX_SQLITE_UPLOAD_BYTES
-        if len(content) > max_bytes:
-            if public:
-                raise HTTPException(status_code=413, detail="Uploaded SQLite file exceeds 10 MB public sandbox limit.")
-            raise ValueError("Uploaded SQLite file exceeds 50 MB limit.")
         if not content.startswith(SQLITE_MAGIC_HEADER):
             raise ValueError("Invalid file format: expected a valid SQLite 3 database file.")
         tmp_dir = custom_dir or CUSTOM_DBS_DIR
@@ -541,7 +592,7 @@ async def upload_sqlite_db(
                 pass
 
 
-def _read_uploaded_csvs(files: List[UploadFile], enforce_public_limits: bool = False) -> Dict[str, pd.DataFrame]:
+async def _read_uploaded_csvs(files: List[UploadFile], enforce_public_limits: bool = False) -> Dict[str, pd.DataFrame]:
     """Parses uploaded CSV files into sanitized unique `{table_name: DataFrame}` mappings."""
     if not files:
         raise ValueError("Please upload at least one CSV file.")
@@ -549,19 +600,16 @@ def _read_uploaded_csvs(files: List[UploadFile], enforce_public_limits: bool = F
     total_bytes = 0
     for f in files:
         safe_base = os.path.basename(f.filename or "table.csv")
-        raw_bytes = f.file.read()
-        if enforce_public_limits:
-            if len(raw_bytes) > PUBLIC_MAX_CSV_FILE_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"CSV file '{safe_base}' exceeds 5 MB public sandbox per-file limit.",
-                )
-            total_bytes += len(raw_bytes)
-            if total_bytes > PUBLIC_MAX_CSV_TOTAL_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail="Total CSV upload size exceeds 10 MB public sandbox limit.",
-                )
+        max_file = PUBLIC_MAX_CSV_FILE_BYTES if enforce_public_limits else None
+        rem_total = (PUBLIC_MAX_CSV_TOTAL_BYTES - total_bytes) if enforce_public_limits else None
+        raw_bytes = await _read_upload_chunks(
+            f,
+            max_file,
+            f"CSV file '{safe_base}' exceeds 5 MB public sandbox per-file limit.",
+            remaining_total_bytes=rem_total,
+            total_limit_msg="Total CSV upload size exceeds 10 MB public sandbox limit.",
+        )
+        total_bytes += len(raw_bytes)
         stem = os.path.splitext(safe_base)[0].lower()
         tbl_name = re.sub(r"[^a-z0-9_]+", "_", stem).strip("_") or "table"
         if tbl_name in csv_dict:
@@ -589,7 +637,7 @@ async def upload_csv_db(
     public = is_public_mode()
     custom_dir = _session_custom_dir(request, create=True)
     try:
-        csv_dict = _read_uploaded_csvs(files, enforce_public_limits=public)
+        csv_dict = await _read_uploaded_csvs(files, enforce_public_limits=public)
         res = create_custom_database_from_csvs(
             db_id, csv_dict, display_name, column_notes=_parse_notes_field(column_notes), custom_dir=custom_dir
         )
@@ -656,7 +704,7 @@ async def customize_database_csv(db_id: str, request: Request, files: List[Uploa
         raise HTTPException(status_code=403, detail=f"Built-in database '{clean_id}' is strictly read-only in public mode.")
     custom_dir = _session_custom_dir(request, create=True)
     try:
-        csv_dict = _read_uploaded_csvs(files, enforce_public_limits=public)
+        csv_dict = await _read_uploaded_csvs(files, enforce_public_limits=public)
         res = add_csv_to_database(clean_id, csv_dict, custom_dir=custom_dir)
         return JSONResponse({"success": True, "database": res})
     except HTTPException:
@@ -686,7 +734,14 @@ async def get_ddl(db_id: str, request: Request):
     """Returns the current full SQL DDL for all tables in the specified database."""
     custom_dir = _session_custom_dir(request, create=False)
     try:
-        ddl_text = get_database_ddl(db_id, custom_dir=custom_dir)
+        clean_id = validate_db_id(db_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    all_schemas = get_all_schemas(custom_dir=custom_dir)
+    if clean_id not in all_schemas:
+        raise HTTPException(status_code=404, detail=f"Database '{db_id}' not found")
+    try:
+        ddl_text = get_database_ddl(clean_id, custom_dir=custom_dir)
         return JSONResponse({"success": True, "ddl": ddl_text})
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to get DDL: {str(e)}")
@@ -695,6 +750,7 @@ async def get_ddl(db_id: str, request: Request):
 @app.post("/api/database/{db_id}/notes")
 async def update_db_notes(db_id: str, req: ColumnNotesRequest, request: Request):
     """Saves optional 1-line table/column glossary notes for the selected database."""
+    _enforce_rate_limit(request)
     try:
         clean_id = validate_db_id(db_id)
     except ValueError as e:

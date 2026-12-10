@@ -205,12 +205,16 @@ _ATTACH_AUTHORIZER_ACTIONS = {
 
 
 def harden_public_sqlite_connection(conn: sqlite3.Connection, block_writes: bool = False) -> None:
-    """Installs a SQLite authorizer blocking ATTACH/DETACH/load_extension (and writes when read-only)."""
+    """Installs a SQLite authorizer blocking ATTACH/DETACH/load_extension/PRAGMA (and writes when read-only)."""
     if not is_public_mode():
         return
 
     def _authorizer(action_code, arg1, arg2, dbname, source):
         if action_code in _ATTACH_AUTHORIZER_ACTIONS:
+            return sqlite3.SQLITE_DENY
+        if action_code == getattr(sqlite3, "SQLITE_PRAGMA", -1):
+            if (arg1 or "").strip().lower() == "table_info":
+                return sqlite3.SQLITE_OK
             return sqlite3.SQLITE_DENY
         if action_code == sqlite3.SQLITE_FUNCTION and (arg1 or "").strip().lower() == "load_extension":
             return sqlite3.SQLITE_DENY

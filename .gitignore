@@ -11,6 +11,7 @@ env/
 Thumbs.db
 checkpoints/*.pt
 checkpoints/**/*.gguf
+checkpoints/qwen_sql_writer/Modelfile
 checkpoints/*.zip
 *.zip
 eval_logs/

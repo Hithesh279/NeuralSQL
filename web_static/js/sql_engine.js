@@ -383,16 +383,9 @@ export function deleteCustomDb(dbId) {
   return true;
 }
 
-export function customizeDbWithSql(dbId, sqlScript) {
-  const db = ensureDatabaseConnection(dbId);
+function syncIntrospectedSchema(db, dbId) {
   const existing = schemaCatalog[dbId];
-  db.run(sqlScript);
-  const updated = introspectConnection(
-    db,
-    dbId,
-    existing.display_name,
-    existing.glossary || []
-  );
+  const updated = introspectConnection(db, dbId, existing.display_name, existing.glossary || []);
   updated.is_custom = Boolean(existing.is_custom);
   updated.is_customized_builtin = !existing.is_custom;
   if (!existing.is_custom && Array.isArray(existing.starter_questions)) {
@@ -402,9 +395,14 @@ export function customizeDbWithSql(dbId, sqlScript) {
   return updated;
 }
 
+export function customizeDbWithSql(dbId, sqlScript) {
+  const db = ensureDatabaseConnection(dbId);
+  db.run(sqlScript);
+  return syncIntrospectedSchema(db, dbId);
+}
+
 export async function addCsvToDb(dbId, fileList) {
   const db = ensureDatabaseConnection(dbId);
-  const existing = schemaCatalog[dbId];
   for (const file of fileList) {
     const text = await file.text();
     const parsed = parseCsvText(text);
@@ -434,14 +432,7 @@ export async function addCsvToDb(dbId, fileList) {
       stmt.free();
     }
   }
-  const updated = introspectConnection(db, dbId, existing.display_name, existing.glossary || []);
-  updated.is_custom = Boolean(existing.is_custom);
-  updated.is_customized_builtin = !existing.is_custom;
-  if (!existing.is_custom && Array.isArray(existing.starter_questions)) {
-    updated.starter_questions = existing.starter_questions;
-  }
-  schemaCatalog[dbId] = updated;
-  return updated;
+  return syncIntrospectedSchema(db, dbId);
 }
 
 export function resetBuiltinDb(dbId) {
@@ -503,14 +494,8 @@ export function runQuery(dbId, sql, { readOnly = true, rowCap = ROW_CAP } = {}) 
     const execMs = Number((performance.now() - t0).toFixed(2));
 
     if (!results || results.length === 0) {
-      if (!isReadStmt && schemaCatalog[dbId]?.is_custom) {
-        const updated = introspectConnection(
-          db,
-          dbId,
-          schemaCatalog[dbId].display_name,
-          schemaCatalog[dbId].glossary
-        );
-        schemaCatalog[dbId] = updated;
+      if (!isReadStmt && schemaCatalog[dbId]) {
+        syncIntrospectedSchema(db, dbId);
       }
       return {
         success: true,
@@ -564,6 +549,35 @@ export function getPreviewData(dbId, limit = 5) {
     }
   }
   return preview;
+}
+
+export function getBrain1Input(dbId) {
+  const entry = schemaCatalog[dbId];
+  if (!entry) return null;
+  const seedSql = Array.isArray(entry.seed_sql) ? entry.seed_sql : [];
+  const sampleRows = {};
+  if (entry.is_custom || entry.is_customized_builtin || seedSql.length === 0) {
+    const conn = ensureDatabaseConnection(dbId);
+    for (const tblName of Object.keys(entry.tables || {})) {
+      try {
+        const res = conn.exec(`SELECT * FROM ${quoteIdent(tblName)} LIMIT 25`);
+        if (res[0]?.values?.length) {
+          sampleRows[tblName] = res[0].values;
+        }
+      } catch {
+      }
+    }
+  }
+  return {
+    schema_dict: {
+      db_name: dbId,
+      tables: entry.tables || {},
+      foreign_keys: entry.foreign_keys || {},
+      ddl: entry.ddl || "",
+      ...(Object.keys(sampleRows).length > 0 ? { sample_rows: sampleRows } : {}),
+    },
+    seed_sql: seedSql,
+  };
 }
 
 export function buildAutoChartModel(columns, rows) {

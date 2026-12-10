@@ -27,7 +27,7 @@ const SYSTEM_BASE_INSTRUCTIONS = [
   "You are an expert SQLite query compiler.",
   "Translate the user's question into one executable SQLite SELECT query using ONLY the tables and columns in the active schema.",
   "Follow every unit-scale and semantic note in the Glossary strictly.",
-  "Output ONLY raw SQLite SQL with no markdown fences, no comments, and no explanation.",
+  "Start directly with SELECT or WITH and end with a single semicolon. No markdown, no comments, no explanation.",
 ].join(" ");
 
 const staticPromptCache = new Map();
@@ -89,14 +89,23 @@ export function getActiveModelInfo() {
 
 export function cleanGeneratedSql(rawText) {
   let txt = String(rawText || "");
-  txt = txt.replace(/<think>[\s\S]*?<\/think>/gi, "");
-  txt = txt.replace(/```sql/gi, "").replace(/```/g, "").trim();
+  txt = txt.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const fenceMatch = txt.match(/```(?:sql)?\s*([\s\S]*?)```/i);
+  if (fenceMatch) {
+    txt = fenceMatch[1].trim();
+  } else {
+    txt = txt.replace(/```sql/gi, "").replace(/```/g, "").trim();
+  }
   const sqlPrefix = txt.match(/^(?:SQL|Query)\s*:\s*([\s\S]+)$/i);
   if (sqlPrefix) {
     txt = sqlPrefix[1].trim();
   }
   const lines = txt.split(/\r?\n/).filter((ln) => !ln.trim().startsWith("--"));
   txt = lines.join("\n").trim();
+  const kwMatch = txt.match(/(?:^|\n)\s*((?:WITH|SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|EXPLAIN)\b[\s\S]*)/i);
+  if (kwMatch) {
+    txt = kwMatch[1].trim();
+  }
   const semiIdx = txt.indexOf(";");
   if (semiIdx !== -1) {
     txt = txt.slice(0, semiIdx).trim();
@@ -334,8 +343,8 @@ async function runStreamingCompletion(modeKey, messages, onToken, onProgress = n
       messages,
       stream: true,
       temperature: 0,
-      max_tokens: 160,
-      stop: ["\n\n", "```", ";\n"],
+      max_tokens: 180,
+      stop: [";\n", ";\r\n"],
     });
 
     for await (const chunk of chunks) {
@@ -346,8 +355,9 @@ async function runStreamingCompletion(modeKey, messages, onToken, onProgress = n
       }
       chunkCount += 1;
       fullText += delta;
+      const cleanedSoFar = cleanGeneratedSql(fullText);
       if (onToken) {
-        onToken(cleanGeneratedSql(fullText) || fullText.trim());
+        onToken(cleanedSoFar || fullText.trim());
       }
     }
 
@@ -358,6 +368,7 @@ async function runStreamingCompletion(modeKey, messages, onToken, onProgress = n
 
     return {
       sql,
+      rawText: fullText,
       ttftMs: ttftMs ?? genMs,
       genMs,
       tokensPerSec,

@@ -110,22 +110,26 @@
             <span class="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold bg-[#C7EED8] text-[#0D5A36] border border-[#A2DFBB] rounded-full">
               ● 100% Browser Static
             </span>
+            <span id="brain1-status-pill" class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-900 border border-amber-300 rounded-full">
+              Brain #1: Loading
+            </span>
             <span id="ai-status-pill" class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-900 border border-amber-300 rounded-full">
               AI 0.5B: 0%
             </span>
           </div>
-          <p class="text-xs text-slate-400 font-medium">In-Browser WebLLM (WebGPU) + Fast-Path + sql.js WASM Sandbox</p>
+          <p class="text-xs text-slate-400 font-medium">In-Browser Python Brain #1 (Pyodide) + WebLLM (WebGPU) + sql.js WASM</p>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2 text-xs">
-        <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-full border border-slate-200">
-          <button id="mode-fast-btn" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-900 text-white transition">
-            Fast 0.5B
-          </button>
-          <button id="mode-accurate-btn" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-bold text-slate-600 hover:text-slate-900 transition">
-            Accurate 1.5B
-          </button>
+        <div class="inline-flex items-center bg-slate-100 rounded-full border border-slate-200 px-2.5 py-1">
+          <label for="engine-mode-select" class="text-[10px] font-mono font-bold uppercase text-slate-500 mr-1.5">Engine</label>
+          <select id="engine-mode-select" aria-label="Engine routing mode" class="bg-transparent text-[11px] font-extrabold text-slate-900 focus:outline-none cursor-pointer pr-1">
+            <option value="auto" selected>Auto (Brain #1 + 0.5B)</option>
+            <option value="brain1">Brain #1 Only (Python WASM)</option>
+            <option value="fast">Fast 0.5B</option>
+            <option value="accurate">Accurate 1.5B</option>
+          </select>
         </div>
         <button id="btn-open-preview" class="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-full font-bold text-slate-700 transition shadow-2xs hover:-translate-y-0.5 active:translate-y-0">
           🔍 Preview Tables
@@ -151,7 +155,7 @@
       SQL queries, instantly
     </h2>
     <p class="text-sm md:text-base text-slate-500 font-medium max-w-2xl mx-auto leading-relaxed">
-      Zero backend required. Repeated &amp; simple lookups resolve in milliseconds via Cache and Fast-Path, while complex SQL streams live via WebGPU directly against browser SQLite.
+      Zero backend required. Deterministic AST &amp; SQL synthesizers run in Python WASM (Brain #1), while complex queries escalate live via WebGPU directly against browser SQLite.
     </p>
   </section>
 
@@ -168,7 +172,7 @@
 
       <div class="md:col-span-5 bg-[#2B47FC] text-white p-6 sm:p-7 rounded-[32px] shadow-bento flex flex-col justify-between relative overflow-hidden group min-h-[360px] border-2 border-blue-800">
         <div class="space-y-2 z-10">
-          <span class="text-[11px] font-mono tracking-widest uppercase text-blue-200 font-bold block">100% Browser WebLLM + sql.js</span>
+          <span class="text-[11px] font-mono tracking-widest uppercase text-blue-200 font-bold block">100% Browser Brain #1 + WebLLM + sql.js</span>
           <h3 class="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-white leading-snug">
             Ask your database<br>in plain English
           </h3>
@@ -424,7 +428,8 @@
         </div>
 
         <div class="px-6 py-3 bg-white flex flex-wrap items-center justify-between text-xs text-slate-500 font-medium gap-2">
-          <div class="flex items-center space-x-4">
+          <div class="flex flex-wrap items-center gap-4">
+            <span>Brain #1: <strong id="footer-brain1-time" class="text-slate-800 font-mono font-bold">--</strong></span>
             <span>AI Gen: <strong id="footer-inf-time" class="text-slate-800 font-mono font-bold">--</strong></span>
             <span>SQLite Exec: <strong id="footer-exec-time" class="text-slate-800 font-mono font-bold">--</strong></span>
             <span>Rows: <strong id="footer-row-count" class="text-slate-800 font-mono font-bold">--</strong></span>

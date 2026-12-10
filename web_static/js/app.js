@@ -12,6 +12,7 @@ import {
   saveGlossaryNotes,
   runQuery,
   getPreviewData,
+  getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
 } from "./sql_engine.js";
@@ -23,6 +24,11 @@ import {
   matchFastPathSql,
 } from "./fast_path.js";
 import {
+  initBrain1Worker,
+  isBrain1Ready,
+  runBrain1Query,
+} from "./brain1_client.js";
+import {
   probeWebGpuCapabilities,
   getModeDescriptor,
   isModelReady,
@@ -33,7 +39,7 @@ import {
 } from "./llm_client.js";
 
 let activeDb = "university";
-let modelMode = "fast";
+let engineMode = "auto";
 let shaderF16Enabled = true;
 let lastQueryState = null;
 let currentAddTab = "sqlite";
@@ -111,7 +117,7 @@ function stopLiveQueryTimer(isSuccess = true) {
   return elapsed;
 }
 
-function renderLatencyBreakdown({ source, ttftMs, genMs, tokensPerSec, execMs, totalMs }) {
+function renderLatencyBreakdown({ source, brain1Ms, ttftMs, genMs, tokensPerSec, execMs, totalMs }) {
   const pill = document.getElementById("latency-breakdown-pill");
   const sourceBadge = document.getElementById("source-badge");
   const metricsEl = document.getElementById("latency-metrics");
@@ -119,6 +125,9 @@ function renderLatencyBreakdown({ source, ttftMs, genMs, tokensPerSec, execMs, t
 
   sourceBadge.textContent = source;
   const parts = [];
+  if (brain1Ms !== null && brain1Ms !== undefined) {
+    parts.push(`Brain #1 ${formatDuration(brain1Ms)}`);
+  }
   if (ttftMs !== null && ttftMs !== undefined) {
     parts.push(`TTFT ${formatDuration(ttftMs)}`);
   }
@@ -131,6 +140,25 @@ function renderLatencyBreakdown({ source, ttftMs, genMs, tokensPerSec, execMs, t
 
   metricsEl.textContent = parts.join(" • ");
   pill.classList.remove("hidden");
+}
+
+function setBrain1HeaderStatus(status) {
+  const pill = document.getElementById("brain1-status-pill");
+  if (!pill || !status) return;
+  pill.textContent = status.text || "Brain #1: Loading";
+  if (status.state === "ready") {
+    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-[#C7EED8] text-[#0D5A36] border border-[#A2DFBB] rounded-full transition";
+  } else if (status.state === "error") {
+    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-rose-50 text-rose-800 border border-rose-300 rounded-full transition";
+  } else {
+    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-900 border border-amber-300 rounded-full transition";
+  }
+}
+
+function getTargetLlmMode(mode = engineMode) {
+  if (mode === "accurate") return "accurate";
+  if (mode === "brain1") return null;
+  return "fast";
 }
 
 function setAiHeaderStatus(text, stateClass) {
@@ -280,6 +308,7 @@ function renderExecutionOutput(sql, execRes, timingMeta) {
   const badgeEg = document.getElementById("badge-eg");
   const statSource = document.getElementById("stat-source");
   const statRowCount = document.getElementById("stat-row-count");
+  const footerBrain1Time = document.getElementById("footer-brain1-time");
   const footerInfTime = document.getElementById("footer-inf-time");
   const footerExecTime = document.getElementById("footer-exec-time");
   const footerRowCount = document.getElementById("footer-row-count");
@@ -312,6 +341,12 @@ function renderExecutionOutput(sql, execRes, timingMeta) {
     if (badgeEg) badgeEg.textContent = "SQLITE ERROR";
     if (statSource) statSource.textContent = timingMeta.source;
     if (statRowCount) statRowCount.textContent = "0";
+    if (footerBrain1Time) {
+      footerBrain1Time.textContent =
+        timingMeta.brain1Ms !== null && timingMeta.brain1Ms !== undefined
+          ? formatDuration(timingMeta.brain1Ms)
+          : "--";
+    }
     if (footerInfTime) footerInfTime.textContent = timingMeta.genMs ? formatDuration(timingMeta.genMs) : "0ms";
     if (footerExecTime) footerExecTime.textContent = `${execRes.execMs.toFixed(1)}ms`;
     if (footerRowCount) footerRowCount.textContent = "0 matches";
@@ -349,6 +384,12 @@ function renderExecutionOutput(sql, execRes, timingMeta) {
   if (badgeEg) badgeEg.textContent = "VERIFIED 100%";
   if (statSource) statSource.textContent = timingMeta.source;
   if (statRowCount) statRowCount.textContent = rowMatchTxt;
+  if (footerBrain1Time) {
+    footerBrain1Time.textContent =
+      timingMeta.brain1Ms !== null && timingMeta.brain1Ms !== undefined
+        ? formatDuration(timingMeta.brain1Ms)
+        : "--";
+  }
   if (footerInfTime) footerInfTime.textContent = timingMeta.genMs ? formatDuration(timingMeta.genMs) : "0ms";
   if (footerExecTime) footerExecTime.textContent = `${execRes.execMs.toFixed(1)}ms`;
   if (footerRowCount) footerRowCount.textContent = rowMatchTxt;
@@ -422,6 +463,14 @@ function onActiveDbChanged() {
   });
 }
 
+function commitSuccessfulQuery(dbId, question, sql, execRes, timingMeta, cacheResult = true) {
+  if (cacheResult && execRes.success && sql) {
+    setCachedSql(dbId, question, sql);
+  }
+  lastQueryState = { db: dbId, question, sql, columns: execRes.columns, rows: execRes.rows };
+  renderExecutionOutput(sql, execRes, timingMeta);
+}
+
 async function submitQuestion(rawQuestion) {
   const question = String(rawQuestion ?? document.getElementById("query-input").value).trim();
   if (!question) return;
@@ -439,13 +488,14 @@ async function submitQuestion(rawQuestion) {
     const starterSql = matchStarterSql(entry, question);
     if (starterSql) {
       const execRes = runQuery(activeDb, starterSql, { readOnly: true });
-      lastQueryState = { db: activeDb, question, sql: starterSql, columns: execRes.columns, rows: execRes.rows };
-      renderExecutionOutput(starterSql, execRes, {
-        source: "Fast-Path",
-        ttftMs: null,
-        genMs: null,
-        tokensPerSec: null,
-      });
+      commitSuccessfulQuery(
+        activeDb,
+        question,
+        starterSql,
+        execRes,
+        { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null },
+        false
+      );
       return;
     }
 
@@ -453,38 +503,107 @@ async function submitQuestion(rawQuestion) {
     if (cachedSql) {
       const execRes = runQuery(activeDb, cachedSql, { readOnly: true });
       if (execRes.success) {
-        lastQueryState = { db: activeDb, question, sql: cachedSql, columns: execRes.columns, rows: execRes.rows };
-        renderExecutionOutput(cachedSql, execRes, {
-          source: "Cache",
-          ttftMs: null,
-          genMs: null,
-          tokensPerSec: null,
-        });
+        commitSuccessfulQuery(
+          activeDb,
+          question,
+          cachedSql,
+          execRes,
+          { source: "Cache", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null },
+          false
+        );
         return;
       }
     }
 
-    const fastSql = matchFastPathSql(entry, question);
-    if (fastSql) {
-      const execRes = runQuery(activeDb, fastSql, { readOnly: true });
-      if (execRes.success) {
-        setCachedSql(activeDb, question, fastSql);
-        lastQueryState = { db: activeDb, question, sql: fastSql, columns: execRes.columns, rows: execRes.rows };
-        renderExecutionOutput(fastSql, execRes, {
-          source: "Fast-Path",
-          ttftMs: null,
-          genMs: null,
-          tokensPerSec: null,
-        });
-        return;
+    let b1Res = null;
+    let b1Exec = null;
+    let brain1Ms = null;
+
+    try {
+      if (!isBrain1Ready()) {
+        btnText.textContent = "LOADING PY...";
+        await initBrain1Worker(setBrain1HeaderStatus);
+        resetLiveQueryTimerStart();
+      }
+      btnText.textContent = "BRAIN #1...";
+      const b1Input = getBrain1Input(activeDb);
+      b1Res = await runBrain1Query(
+        {
+          db_id: activeDb,
+          question,
+          schema_dict: b1Input.schema_dict,
+          seed_sql: b1Input.seed_sql,
+        },
+        setBrain1HeaderStatus
+      );
+      brain1Ms = Number(b1Res.brain1_ms ?? 0);
+      b1Exec = runQuery(activeDb, b1Res.sql, { readOnly: true });
+    } catch (b1Err) {
+      if (engineMode === "brain1") {
+        const fastSql = matchFastPathSql(entry, question);
+        if (fastSql) {
+          const fastExec = runQuery(activeDb, fastSql, { readOnly: true });
+          if (fastExec.success) {
+            commitSuccessfulQuery(
+              activeDb,
+              question,
+              fastSql,
+              fastExec,
+              { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null }
+            );
+            return;
+          }
+        }
+        throw b1Err;
       }
     }
 
+    if (engineMode === "brain1" && b1Res && b1Exec) {
+      if (b1Exec.success) {
+        commitSuccessfulQuery(
+          activeDb,
+          question,
+          b1Res.sql,
+          b1Exec,
+          { source: "Brain #1 (Pyodide)", brain1Ms, ttftMs: null, genMs: 0, tokensPerSec: null }
+        );
+      } else {
+        renderExecutionOutput(
+          b1Res.sql,
+          b1Exec,
+          { source: "Brain #1 (Pyodide)", brain1Ms, ttftMs: null, genMs: 0, tokensPerSec: null }
+        );
+      }
+      return;
+    }
+
+    if (b1Res && b1Exec && b1Exec.success && !b1Res.escalate_to_llm) {
+      commitSuccessfulQuery(
+        activeDb,
+        question,
+        b1Res.sql,
+        b1Exec,
+        { source: "Brain #1 (Pyodide)", brain1Ms, ttftMs: null, genMs: 0, tokensPerSec: null }
+      );
+      return;
+    }
+
+    const llmMode = getTargetLlmMode(engineMode) || "fast";
     const caps = await probeWebGpuCapabilities();
     shaderF16Enabled = caps.shaderF16;
     if (!caps.available) {
+      if (b1Res && b1Exec && b1Exec.success) {
+        commitSuccessfulQuery(
+          activeDb,
+          question,
+          b1Res.sql,
+          b1Exec,
+          { source: "Brain #1 (Pyodide)", brain1Ms, ttftMs: null, genMs: 0, tokensPerSec: null }
+        );
+        return;
+      }
       renderExecutionOutput(
-        "-- WebGPU unavailable for free-form natural language inference.",
+        "-- WebGPU unavailable for WebLLM escalation.",
         {
           success: false,
           columns: [],
@@ -493,63 +612,99 @@ async function submitQuestion(rawQuestion) {
           totalRowCount: 0,
           truncated: false,
           execMs: 0,
-          error: "WebGPU is unavailable in this browser. Use Starter Queries, Fast-Path lookups, or the SQL Console.",
+          error: "WebGPU is unavailable in this browser. Switch to Brain #1 Only (Python WASM), Starter Queries, or SQL Console.",
         },
-        { source: "WebGPU Missing", ttftMs: null, genMs: null, tokensPerSec: null }
+        { source: "WebGPU Missing", brain1Ms, ttftMs: null, genMs: null, tokensPerSec: null }
       );
       return;
     }
 
-    if (!isModelReady(modelMode)) {
-      btnText.textContent = "LOADING AI...";
-      await ensureModelLoaded(modelMode);
-      resetLiveQueryTimerStart();
-    }
-    btnText.textContent = "STREAMING...";
+    let finalSql = "";
+    let execRes = null;
+    let sourceLabel = "";
+    let totalTtft = null;
+    let totalGen = null;
+    let finalTokSec = null;
 
-    const modeDesc = getModeDescriptor(modelMode, shaderF16Enabled);
-    const gen = await generateSqlWithWebLlm({
-      modeKey: modelMode,
-      schemaEntry: entry,
-      question,
-      onToken: (partialSql) => renderSqlPreview(partialSql, false),
-    });
+    try {
+      if (!isModelReady(llmMode)) {
+        btnText.textContent = "LOADING AI...";
+        await ensureModelLoaded(llmMode);
+        resetLiveQueryTimerStart();
+      }
+      btnText.textContent = "STREAMING...";
 
-    let finalSql = gen.sql;
-    let execRes = runQuery(activeDb, finalSql, { readOnly: true });
-    let sourceLabel = modeDesc.badge;
-    const totalTtft = gen.ttftMs;
-    let totalGen = gen.genMs;
-    let finalTokSec = gen.tokensPerSec;
-
-    if (!execRes.success) {
-      btnText.textContent = "REPAIRING...";
-      const repair = await repairSqlWithWebLlm({
-        modeKey: modelMode,
+      const modeDesc = getModeDescriptor(llmMode, shaderF16Enabled);
+      const gen = await generateSqlWithWebLlm({
+        modeKey: llmMode,
         schemaEntry: entry,
         question,
-        failedSql: finalSql,
-        sqliteError: execRes.error || "Unknown SQLite error",
         onToken: (partialSql) => renderSqlPreview(partialSql, false),
       });
-      finalSql = repair.sql;
+
+      finalSql = gen.sql;
       execRes = runQuery(activeDb, finalSql, { readOnly: true });
-      sourceLabel = "Repair";
-      totalGen = Number((totalGen + repair.genMs).toFixed(1));
-      finalTokSec = repair.tokensPerSec || finalTokSec;
+      sourceLabel = modeDesc.badge;
+      totalTtft = gen.ttftMs;
+      totalGen = gen.genMs;
+      finalTokSec = gen.tokensPerSec;
+
+      if (!execRes.success) {
+        btnText.textContent = "REPAIRING...";
+        const repair = await repairSqlWithWebLlm({
+          modeKey: llmMode,
+          schemaEntry: entry,
+          question,
+          failedSql: finalSql,
+          sqliteError: execRes.error || "Unknown SQLite error",
+          onToken: (partialSql) => renderSqlPreview(partialSql, false),
+        });
+        finalSql = repair.sql;
+        execRes = runQuery(activeDb, finalSql, { readOnly: true });
+        sourceLabel = "Repair";
+        totalGen = Number((totalGen + repair.genMs).toFixed(1));
+        finalTokSec = repair.tokensPerSec || finalTokSec;
+      }
+    } catch (llmErr) {
+      if (b1Res && b1Exec && b1Exec.success) {
+        commitSuccessfulQuery(
+          activeDb,
+          question,
+          b1Res.sql,
+          b1Exec,
+          { source: "Brain #1 Fallback", brain1Ms, ttftMs: null, genMs: 0, tokensPerSec: null }
+        );
+        return;
+      }
+      throw llmErr;
     }
 
-    if (execRes.success && finalSql) {
-      setCachedSql(activeDb, question, finalSql);
+    if (!execRes.success && b1Res && b1Exec && b1Exec.success) {
+      commitSuccessfulQuery(
+        activeDb,
+        question,
+        b1Res.sql,
+        b1Exec,
+        { source: "Brain #1 Fallback", brain1Ms, ttftMs: totalTtft, genMs: totalGen, tokensPerSec: finalTokSec }
+      );
+      return;
     }
 
-    lastQueryState = { db: activeDb, question, sql: finalSql, columns: execRes.columns, rows: execRes.rows };
-    renderExecutionOutput(finalSql, execRes, {
-      source: sourceLabel,
-      ttftMs: totalTtft,
-      genMs: totalGen,
-      tokensPerSec: finalTokSec,
-    });
+    if (execRes.success) {
+      commitSuccessfulQuery(
+        activeDb,
+        question,
+        finalSql,
+        execRes,
+        { source: sourceLabel, brain1Ms, ttftMs: totalTtft, genMs: totalGen, tokensPerSec: finalTokSec }
+      );
+    } else {
+      renderExecutionOutput(
+        finalSql,
+        execRes,
+        { source: sourceLabel, brain1Ms, ttftMs: totalTtft, genMs: totalGen, tokensPerSec: finalTokSec }
+      );
+    }
   } catch (err) {
     renderExecutionOutput(
       "-- Inference error",
@@ -563,7 +718,7 @@ async function submitQuestion(rawQuestion) {
         execMs: 0,
         error: err?.message || String(err),
       },
-      { source: "Error", ttftMs: null, genMs: null, tokensPerSec: null }
+      { source: "Error", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null }
     );
   } finally {
     btnSubmit.disabled = false;
@@ -585,34 +740,99 @@ async function submitRefinement() {
   startLiveQueryTimer();
 
   try {
-    if (!isModelReady(modelMode)) {
-      await ensureModelLoaded(modelMode);
+    const llmMode = getTargetLlmMode(engineMode);
+    if (!llmMode) {
+      if (!isBrain1Ready()) {
+        await initBrain1Worker(setBrain1HeaderStatus);
+        resetLiveQueryTimerStart();
+      }
+      const combinedQ = `${lastQueryState.question}. ${correction}`;
+      const b1Input = getBrain1Input(entry.db_id);
+      const b1Res = await runBrain1Query(
+        {
+          db_id: entry.db_id,
+          question: combinedQ,
+          schema_dict: b1Input.schema_dict,
+          seed_sql: b1Input.seed_sql,
+        },
+        setBrain1HeaderStatus
+      );
+      const execRes = runQuery(entry.db_id, b1Res.sql, { readOnly: true });
+      if (execRes.success) {
+        commitSuccessfulQuery(
+          entry.db_id,
+          combinedQ,
+          b1Res.sql,
+          execRes,
+          { source: "Brain #1 (Pyodide)", brain1Ms: Number(b1Res.brain1_ms ?? 0), ttftMs: null, genMs: 0, tokensPerSec: null },
+          false
+        );
+        input.value = "";
+      } else {
+        renderExecutionOutput(
+          b1Res.sql,
+          execRes,
+          { source: "Brain #1 (Pyodide)", brain1Ms: Number(b1Res.brain1_ms ?? 0), ttftMs: null, genMs: 0, tokensPerSec: null }
+        );
+      }
+      return;
+    }
+
+    if (!isModelReady(llmMode)) {
+      await ensureModelLoaded(llmMode);
       resetLiveQueryTimerStart();
     }
-    const modeDesc = getModeDescriptor(modelMode, shaderF16Enabled);
+    const modeDesc = getModeDescriptor(llmMode, shaderF16Enabled);
+    const refinedQuestion = `${lastQueryState.question} (${correction})`;
     const ref = await refineSqlWithWebLlm({
-      modeKey: modelMode,
+      modeKey: llmMode,
       schemaEntry: entry,
       question: lastQueryState.question,
       previousSql: lastQueryState.sql,
       correction,
       onToken: (partialSql) => renderSqlPreview(partialSql, false),
     });
-    const execRes = runQuery(entry.db_id, ref.sql, { readOnly: true });
-    lastQueryState = {
-      db: entry.db_id,
-      question: `${lastQueryState.question} (${correction})`,
-      sql: ref.sql,
-      columns: execRes.columns,
-      rows: execRes.rows,
-    };
-    input.value = "";
-    renderExecutionOutput(ref.sql, execRes, {
-      source: modeDesc.badge,
-      ttftMs: ref.ttftMs,
-      genMs: ref.genMs,
-      tokensPerSec: ref.tokensPerSec,
-    });
+
+    let finalSql = ref.sql;
+    let execRes = runQuery(entry.db_id, finalSql, { readOnly: true });
+    let sourceLabel = modeDesc.badge;
+    let totalGen = ref.genMs;
+    let finalTokSec = ref.tokensPerSec;
+
+    if (!execRes.success) {
+      txt.textContent = "REPAIRING...";
+      const repair = await repairSqlWithWebLlm({
+        modeKey: llmMode,
+        schemaEntry: entry,
+        question: refinedQuestion,
+        failedSql: finalSql,
+        sqliteError: execRes.error || "Unknown SQLite error",
+        onToken: (partialSql) => renderSqlPreview(partialSql, false),
+      });
+      finalSql = repair.sql;
+      execRes = runQuery(entry.db_id, finalSql, { readOnly: true });
+      sourceLabel = "Repair";
+      totalGen = Number((totalGen + repair.genMs).toFixed(1));
+      finalTokSec = repair.tokensPerSec || finalTokSec;
+    }
+
+    if (execRes.success) {
+      commitSuccessfulQuery(
+        entry.db_id,
+        refinedQuestion,
+        finalSql,
+        execRes,
+        { source: sourceLabel, brain1Ms: null, ttftMs: ref.ttftMs, genMs: totalGen, tokensPerSec: finalTokSec },
+        false
+      );
+      input.value = "";
+    } else {
+      renderExecutionOutput(
+        finalSql,
+        execRes,
+        { source: sourceLabel, brain1Ms: null, ttftMs: ref.ttftMs, genMs: totalGen, tokensPerSec: finalTokSec }
+      );
+    }
   } catch (err) {
     renderExecutionOutput(
       lastQueryState.sql,
@@ -626,7 +846,7 @@ async function submitRefinement() {
         execMs: 0,
         error: err?.message || String(err),
       },
-      { source: "Error", ttftMs: null, genMs: null, tokensPerSec: null }
+      { source: "Error", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null }
     );
   } finally {
     btn.disabled = false;
@@ -980,8 +1200,9 @@ function bindEvents() {
     if (e.key === "Enter") submitRefinement();
   });
 
-  document.getElementById("mode-fast-btn").addEventListener("click", () => switchModelMode("fast"));
-  document.getElementById("mode-accurate-btn").addEventListener("click", () => switchModelMode("accurate"));
+  document.getElementById("engine-mode-select").addEventListener("change", (e) => {
+    switchEngineMode(e.target.value);
+  });
 
   document.getElementById("btn-open-preview").addEventListener("click", openPreviewModal);
   document.getElementById("modal-close").addEventListener("click", () => {
@@ -1063,19 +1284,13 @@ function switchAddOpen() {
   document.getElementById("modal-add-db").classList.remove("hidden");
 }
 
-function switchModelMode(nextMode) {
-  if (nextMode === modelMode) return;
-  modelMode = nextMode;
-  const fastBtn = document.getElementById("mode-fast-btn");
-  const accBtn = document.getElementById("mode-accurate-btn");
-  if (modelMode === "fast") {
-    fastBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-900 text-white transition";
-    accBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold text-slate-600 hover:text-slate-900 transition";
-  } else {
-    accBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold bg-[#2B47FC] text-white transition";
-    fastBtn.className = "px-3 py-1.5 rounded-full text-[11px] font-bold text-slate-600 hover:text-slate-900 transition";
+function switchEngineMode(nextMode) {
+  if (!nextMode || nextMode === engineMode) return;
+  engineMode = nextMode;
+  const llmTarget = getTargetLlmMode(engineMode);
+  if (llmTarget) {
+    startBackgroundAiLoad(llmTarget);
   }
-  startBackgroundAiLoad(modelMode);
 }
 
 async function init() {
@@ -1098,12 +1313,17 @@ async function init() {
       };
       renderExecutionOutput(firstStarter.sql, execRes, {
         source: "Fast-Path",
+        brain1Ms: null,
         ttftMs: null,
         genMs: null,
         tokensPerSec: null,
       });
     }
-    startBackgroundAiLoad(modelMode);
+    initBrain1Worker(setBrain1HeaderStatus).catch(() => {});
+    const initialLlm = getTargetLlmMode(engineMode);
+    if (initialLlm) {
+      startBackgroundAiLoad(initialLlm);
+    }
   } catch (err) {
     setAiHeaderStatus("SQLite Init Failed", "bg-rose-50 text-rose-800 border-rose-300");
     console.error(err);
