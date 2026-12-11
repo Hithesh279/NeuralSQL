@@ -533,6 +533,7 @@ function renderAutoChart(columns, rows) {
 }
 
 function renderExecutionOutput(sql, execRes, timingMeta) {
+  document.getElementById("results-section")?.classList.remove("hidden");
   const errBanner = document.getElementById("query-error-banner");
   const errText = document.getElementById("query-error-text");
   const tableHead = document.getElementById("table-head");
@@ -1814,27 +1815,6 @@ async function init() {
   try {
     await initSqlEngine("./data/schemas.json");
     renderSchemaSelect();
-    const firstEntry = getSchemaEntry(activeDb);
-    if (firstEntry?.starter_questions?.[0]) {
-      const firstStarter = firstEntry.starter_questions[0];
-      document.getElementById("query-input").value = firstStarter.question;
-      startLiveQueryTimer();
-      const execRes = runQuery(activeDb, firstStarter.sql, { readOnly: true });
-      lastQueryState = {
-        db: activeDb,
-        question: firstStarter.question,
-        sql: firstStarter.sql,
-        columns: execRes.columns,
-        rows: execRes.rows,
-      };
-      renderExecutionOutput(firstStarter.sql, execRes, {
-        source: "Fast-Path",
-        brain1Ms: null,
-        ttftMs: null,
-        genMs: null,
-        tokensPerSec: null,
-      });
-    }
     initBrain1Worker(setBrain1HeaderStatus).catch(() => {});
     await cloudProbePromise;
     const initialLlm = getTargetLlmMode(engineMode);
