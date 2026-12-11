@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=12";
+} from "./sql_engine.js?v=13";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=12";
+} from "./fast_path.js?v=13";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=12";
+} from "./brain1_client.js?v=13";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,7 +43,7 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=12";
+} from "./llm_client.js?v=13";
 
 const GUIDE_HIDE_STORAGE_KEY = "neuralsql_hide_guide_on_load";
 
@@ -1147,6 +1147,44 @@ async function submitRefinement() {
       }
     }
 
+    const caps = await probeWebGpuCapabilities();
+    if (!caps.available) {
+      if (!isBrain1Ready()) {
+        await initBrain1Worker(setBrain1HeaderStatus);
+        resetLiveQueryTimerStart();
+      }
+      const combinedQ = `${lastQueryState.question}. ${correction}`;
+      const b1Input = getBrain1Input(entry.db_id);
+      const b1Res = await runBrain1Query(
+        {
+          db_id: entry.db_id,
+          question: combinedQ,
+          schema_dict: b1Input.schema_dict,
+          seed_sql: b1Input.seed_sql,
+        },
+        setBrain1HeaderStatus
+      );
+      const b1Exec = runQuery(entry.db_id, b1Res.sql, { readOnly: true });
+      if (b1Exec.success) {
+        commitSuccessfulQuery(
+          entry.db_id,
+          combinedQ,
+          b1Res.sql,
+          b1Exec,
+          { source: "Brain #1 (Pyodide)", brain1Ms: Number(b1Res.brain1_ms ?? 0), ttftMs: null, genMs: 0, tokensPerSec: null },
+          false
+        );
+        input.value = "";
+      } else {
+        renderExecutionOutput(
+          b1Res.sql,
+          b1Exec,
+          { source: "Brain #1 (Pyodide)", brain1Ms: Number(b1Res.brain1_ms ?? 0), ttftMs: null, genMs: 0, tokensPerSec: null }
+        );
+      }
+      return;
+    }
+
     const llmMode = "fast";
     if (!isModelReady(llmMode)) {
       await ensureModelLoaded(llmMode);
@@ -1221,7 +1259,7 @@ async function submitRefinement() {
     );
   } finally {
     btn.disabled = false;
-    txt.textContent = "✨ Refine SQL";
+    txt.textContent = "Refine SQL";
   }
 }
 
@@ -1237,12 +1275,17 @@ function renderPreviewModalBody(dbId) {
     useBtn.classList.toggle("hidden", previewDb === activeDb);
   }
   const preview = getPreviewData(dbId, null);
+  body.scrollTop = 0;
   body.innerHTML = Object.entries(preview)
     .map(
       ([tName, data]) => {
         const countLabel = data.truncated
           ? `Showing ${data.rows.length} of ${data.totalRowCount} rows`
           : `${data.rows.length} rows`;
+        const colSpan = Math.max(1, data.columns.length);
+        const rowsHtml = data.rows.length > 0
+          ? data.rows.map((r) => `<tr class="hover:bg-slate-50 transition">${r.map((v) => `<td class="px-4 py-2 font-medium">${v !== null ? escapeHtml(v) : '<span class="text-slate-400 italic">NULL</span>'}</td>`).join("")}</tr>`).join("")
+          : `<tr><td colspan="${colSpan}" class="px-4 py-4 text-center text-slate-400 italic">0 rows in table</td></tr>`;
         return `
       <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
         <div class="px-5 py-3 bg-[#FBF9F5] border-b border-slate-200 font-bold text-xs text-slate-800 uppercase tracking-wider flex items-center justify-between">
@@ -1258,7 +1301,7 @@ function renderPreviewModalBody(dbId) {
               <tr>${data.columns.map((c) => `<th class="px-4 py-2.5">${escapeHtml(c)}</th>`).join("")}</tr>
             </thead>
             <tbody class="divide-y divide-slate-100 font-mono text-xs text-slate-800">
-              ${data.rows.map((r) => `<tr class="hover:bg-slate-50 transition">${r.map((v) => `<td class="px-4 py-2 font-medium">${v !== null ? escapeHtml(v) : '<span class="text-slate-400 italic">NULL</span>'}</td>`).join("")}</tr>`).join("")}
+              ${rowsHtml}
             </tbody>
           </table>
         </div>
@@ -1553,7 +1596,7 @@ function bindEvents() {
 
   document.getElementById("btn-copy-sql").addEventListener("click", () => {
     const sqlText = lastRawSql || lastQueryState?.sql || document.getElementById("sql-code").textContent;
-    navigator.clipboard.writeText(sqlText);
+    navigator.clipboard?.writeText(sqlText).catch(() => {});
     const lbl = document.getElementById("copy-text");
     lbl.textContent = "Copied!";
     setTimeout(() => {
@@ -1644,7 +1687,7 @@ function bindEvents() {
     document.getElementById("cust-alert-error").classList.add("hidden");
   });
   document.getElementById("btn-copy-ddl").addEventListener("click", () => {
-    navigator.clipboard.writeText(document.getElementById("cust-ddl-code").textContent);
+    navigator.clipboard?.writeText(document.getElementById("cust-ddl-code").textContent).catch(() => {});
     const lbl = document.getElementById("copy-ddl-text");
     lbl.textContent = "Copied!";
     setTimeout(() => {
@@ -1701,13 +1744,18 @@ function bindEvents() {
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (!document.getElementById("modal-guide").classList.contains("hidden")) {
-        closeGuideModal();
-      }
-      if (!document.getElementById("modal-webgpu-help").classList.contains("hidden")) {
-        document.getElementById("modal-webgpu-help").classList.add("hidden");
-      }
+    if (e.key !== "Escape") return;
+    if (!document.getElementById("modal-guide").classList.contains("hidden")) {
+      closeGuideModal();
+    }
+    for (const id of [
+      "modal-preview",
+      "modal-add-db",
+      "modal-customize-db",
+      "modal-sql-console",
+      "modal-webgpu-help",
+    ]) {
+      document.getElementById(id).classList.add("hidden");
     }
   });
 }
