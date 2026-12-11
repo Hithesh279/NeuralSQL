@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=9";
+} from "./sql_engine.js?v=10";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=9";
+} from "./fast_path.js?v=10";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=9";
+} from "./brain1_client.js?v=10";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,7 +43,7 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=9";
+} from "./llm_client.js?v=10";
 
 const GUIDE_HIDE_STORAGE_KEY = "neuralsql_hide_guide_on_load";
 
@@ -153,18 +153,7 @@ function renderLatencyBreakdown({ source, brain1Ms, ttftMs, genMs, tokensPerSec,
   pill.classList.remove("hidden");
 }
 
-function setBrain1HeaderStatus(status) {
-  const pill = document.getElementById("brain1-status-pill");
-  if (!pill || !status) return;
-  pill.textContent = status.text || "Brain #1: Loading";
-  if (status.state === "ready") {
-    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-[#C7EED8] text-[#0D5A36] border border-[#A2DFBB] rounded-full transition";
-  } else if (status.state === "error") {
-    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-rose-50 text-rose-800 border border-rose-300 rounded-full transition";
-  } else {
-    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-900 border border-amber-300 rounded-full transition";
-  }
-}
+function setBrain1HeaderStatus() {}
 
 function getTargetLlmMode(mode = engineMode) {
   if (mode === "brain1" || mode === "cloud") return null;
@@ -174,26 +163,9 @@ function getTargetLlmMode(mode = engineMode) {
 async function startCloudHealthProbe() {
   const status = await probeCloudApiHealth();
   cloudApiAvailable = Boolean(status.available);
-  const pill = document.getElementById("cloud-status-pill");
-  if (!pill) return;
-  if (cloudApiAvailable) {
-    pill.textContent = "Cloud API: Ready";
-    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-[#C7EED8] text-[#0D5A36] border border-[#A2DFBB] rounded-full transition";
-  } else {
-    pill.className = "hidden";
-  }
 }
 
-function setAiHeaderStatus(text, stateClass, visible = true) {
-  const pill = document.getElementById("ai-status-pill");
-  if (!pill) return;
-  if (!visible) {
-    pill.className = "hidden";
-    return;
-  }
-  pill.textContent = text;
-  pill.className = `inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold border rounded-full transition ${stateClass}`;
-}
+function setAiHeaderStatus() {}
 
 function updateWebGpuNoticeVisibility(visible, message = "") {
   const notice = document.getElementById("webgpu-notice");
