@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=7";
+} from "./sql_engine.js?v=9";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=7";
+} from "./fast_path.js?v=9";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=7";
+} from "./brain1_client.js?v=9";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,7 +43,7 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=7";
+} from "./llm_client.js?v=9";
 
 const GUIDE_HIDE_STORAGE_KEY = "neuralsql_hide_guide_on_load";
 
@@ -52,6 +52,7 @@ let engineMode = "auto";
 let shaderF16Enabled = true;
 let cloudApiAvailable = false;
 let lastQueryState = null;
+let lastRawSql = "";
 let currentAddTab = "sqlite";
 let currentCustTab = "sql";
 let activeTimerRaf = null;
@@ -170,32 +171,26 @@ function getTargetLlmMode(mode = engineMode) {
   return "fast";
 }
 
-function setCloudHeaderStatus(text, stateClass) {
-  const pill = document.getElementById("cloud-status-pill");
-  if (!pill) return;
-  pill.textContent = text;
-  pill.className = `inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold border rounded-full transition ${stateClass}`;
-}
-
 async function startCloudHealthProbe() {
   const status = await probeCloudApiHealth();
   cloudApiAvailable = Boolean(status.available);
+  const pill = document.getElementById("cloud-status-pill");
+  if (!pill) return;
   if (cloudApiAvailable) {
-    setCloudHeaderStatus(
-      "Cloud API: Ready",
-      "bg-[#C7EED8] text-[#0D5A36] border-[#A2DFBB]"
-    );
+    pill.textContent = "Cloud API: Ready";
+    pill.className = "inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold bg-[#C7EED8] text-[#0D5A36] border border-[#A2DFBB] rounded-full transition";
   } else {
-    setCloudHeaderStatus(
-      "Cloud API: Local/Offline",
-      "bg-slate-100 text-slate-600 border-slate-300"
-    );
+    pill.className = "hidden";
   }
 }
 
-function setAiHeaderStatus(text, stateClass) {
+function setAiHeaderStatus(text, stateClass, visible = true) {
   const pill = document.getElementById("ai-status-pill");
   if (!pill) return;
+  if (!visible) {
+    pill.className = "hidden";
+    return;
+  }
   pill.textContent = text;
   pill.className = `inline-flex items-center px-2.5 py-0.5 text-[10px] font-mono font-bold border rounded-full transition ${stateClass}`;
 }
@@ -238,17 +233,14 @@ async function startBackgroundAiLoad(
   const desc = getModeDescriptor(targetMode, shaderF16Enabled);
 
   if (!caps.available) {
-    setAiHeaderStatus(
-      cloudApiAvailable ? "Local 0.5B: No WebGPU" : "WebGPU Unavailable · SQLite Active",
-      "bg-slate-100 text-slate-700 border-slate-300"
-    );
+    setAiHeaderStatus("", "", false);
     updateWebGpuNoticeVisibility(
       showNoticeOnMissing,
-      "WebGPU is unavailable in this browser. Manual SQL Console, CSV/SQLite uploads, Fast-Path, and starter queries remain active."
+      "WebGPU is unavailable in this browser. Brain #1, Starter Queries, and SQL Console remain active."
     );
     if (openHelpModalOnMissing) {
       openWebGpuHelpModal(
-        "Your browser or GPU driver did not expose a WebGPU adapter, so local in-browser 0.5B weights cannot run on this device."
+        "Your browser or GPU driver did not expose a WebGPU adapter, so local in-browser Qwen 0.5B weights cannot run yet."
       );
     }
     return;
@@ -256,8 +248,9 @@ async function startBackgroundAiLoad(
 
   updateWebGpuNoticeVisibility(false);
   setAiHeaderStatus(
-    `AI ${desc.shortLabel}: 0%`,
-    "bg-amber-50 text-amber-900 border-amber-300"
+    `Local ${desc.shortLabel}: 0%`,
+    "bg-amber-50 text-amber-900 border-amber-300",
+    true
   );
 
   try {
@@ -265,21 +258,20 @@ async function startBackgroundAiLoad(
       if (typeof report?.progress === "number") {
         const pct = Math.min(100, Math.round(report.progress * 100));
         setAiHeaderStatus(
-          `AI ${desc.shortLabel}: ${pct}%`,
-          "bg-amber-50 text-amber-900 border-amber-300"
+          `Local ${desc.shortLabel}: ${pct}%`,
+          "bg-amber-50 text-amber-900 border-amber-300",
+          true
         );
       }
     });
     const precTag = shaderF16Enabled ? "" : " f32";
     setAiHeaderStatus(
-      `AI Ready (${desc.shortLabel}${precTag})`,
-      "bg-[#C7EED8] text-[#0D5A36] border-[#A2DFBB]"
+      `Local ${desc.shortLabel}${precTag}: Ready`,
+      "bg-[#C7EED8] text-[#0D5A36] border-[#A2DFBB]",
+      true
     );
   } catch (err) {
-    setAiHeaderStatus(
-      cloudApiAvailable ? "Local 0.5B: No WebGPU" : "WebGPU Unavailable · SQLite Active",
-      "bg-slate-100 text-slate-700 border-slate-300"
-    );
+    setAiHeaderStatus("", "", false);
     updateWebGpuNoticeVisibility(
       showNoticeOnMissing,
       err?.message || "WebGPU is not available in this browser."
@@ -290,10 +282,220 @@ async function startBackgroundAiLoad(
   }
 }
 
+function tokenizeSqlForFormat(sqlText) {
+  const tokens = [];
+  const src = String(sqlText || "").trim();
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) {
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      tokens.push({ type: "ws", value: " " });
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const quote = ch;
+      let j = i + 1;
+      while (j < src.length) {
+        if (src[j] === quote) {
+          if (src[j + 1] === quote) {
+            j += 2;
+            continue;
+          }
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      tokens.push({ type: "literal", value: src.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (ch === "-" && src[i + 1] === "-") {
+      const end = src.indexOf("\n", i);
+      const j = end === -1 ? src.length : end;
+      tokens.push({ type: "comment", value: src.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (ch === "(" || ch === ")" || ch === "," || ch === ";") {
+      tokens.push({ type: "punct", value: ch });
+      i += 1;
+      continue;
+    }
+    if (/[A-Za-z_][A-Za-z0-9_$]*/.test(ch)) {
+      let j = i + 1;
+      while (j < src.length && /[A-Za-z0-9_$]/.test(src[j])) j += 1;
+      tokens.push({ type: "word", value: src.slice(i, j) });
+      i = j;
+      continue;
+    }
+    tokens.push({ type: "sym", value: ch });
+    i += 1;
+  }
+  return tokens;
+}
+
+function matchClauseAt(tokens, idx) {
+  const curr = tokens[idx];
+  if (!curr || curr.type !== "word") return null;
+  const w1 = curr.value.toUpperCase();
+  const nextWord = (offset) => {
+    const ws = tokens[idx + offset];
+    const wd = tokens[idx + offset + 1];
+    if (ws?.type === "ws" && wd?.type === "word") return wd.value.toUpperCase();
+    return null;
+  };
+  const thirdWord = (offset) => {
+    const ws = tokens[idx + offset];
+    const wd = tokens[idx + offset + 1];
+    if (ws?.type === "ws" && wd?.type === "word") return wd.value.toUpperCase();
+    return null;
+  };
+
+  if ((w1 === "LEFT" || w1 === "RIGHT" || w1 === "FULL") && nextWord(1) === "OUTER" && thirdWord(3) === "JOIN") {
+    return { count: 5 };
+  }
+  if ((w1 === "LEFT" || w1 === "RIGHT" || w1 === "INNER" || w1 === "CROSS" || w1 === "NATURAL" || w1 === "OUTER") && nextWord(1) === "JOIN") {
+    return { count: 3 };
+  }
+  if ((w1 === "GROUP" || w1 === "ORDER") && nextWord(1) === "BY") {
+    return { count: 3 };
+  }
+  if (w1 === "UNION" && nextWord(1) === "ALL") {
+    return { count: 3 };
+  }
+  if (["WITH", "SELECT", "FROM", "JOIN", "WHERE", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT"].includes(w1)) {
+    return { count: 1 };
+  }
+  return null;
+}
+
+function formatReadableSql(rawSql) {
+  const src = String(rawSql || "").trim();
+  if (!src || src.startsWith("--")) return src;
+  const tokens = tokenizeSqlForFormat(src);
+  if (tokens.length === 0) return src;
+
+  const out = [];
+  const parenStack = [];
+  let inWithCteHeader = false;
+  let lastWordUpper = "";
+  let cteDepth = 0;
+
+  const trimTrailingSpaces = () => {
+    while (out.length > 0 && out[out.length - 1] === " ") {
+      out.pop();
+    }
+  };
+
+  const emitNewline = (indentLevel) => {
+    while (out.length > 0 && (out[out.length - 1] === " " || /^\n *$/u.test(out[out.length - 1]))) {
+      out.pop();
+    }
+    if (out.length > 0) {
+      out.push("\n" + "  ".repeat(indentLevel));
+    }
+  };
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok.type === "ws") {
+      if (out.length > 0 && !out[out.length - 1].endsWith(" ") && !out[out.length - 1].endsWith("\n")) {
+        out.push(" ");
+      }
+      continue;
+    }
+
+    const activeCteDepth = parenStack.filter((m) => m === "cte").length;
+    const atBreakLevel = parenStack.length === cteDepth;
+
+    if (tok.type === "word") {
+      const upper = tok.value.toUpperCase();
+      if (parenStack.length === 0 && upper === "WITH") {
+        inWithCteHeader = true;
+      } else if (parenStack.length === 0 && inWithCteHeader && ["SELECT", "INSERT", "UPDATE", "DELETE"].includes(upper)) {
+        inWithCteHeader = false;
+      }
+
+      const clause = atBreakLevel ? matchClauseAt(tokens, i) : null;
+      if (clause) {
+        if (out.length > 0) {
+          emitNewline(activeCteDepth);
+        }
+        const phrase = tokens.slice(i, i + clause.count).map((t) => t.value).join("");
+        out.push(phrase);
+        lastWordUpper = tokens[i + clause.count - 1].value.toUpperCase();
+        i += clause.count - 1;
+        continue;
+      }
+      out.push(tok.value);
+      lastWordUpper = upper;
+      continue;
+    }
+
+    if (tok.type === "punct" && tok.value === "(") {
+      let nextNonWs = null;
+      for (let k = i + 1; k < tokens.length; k += 1) {
+        if (tokens[k].type !== "ws") {
+          nextNonWs = tokens[k];
+          break;
+        }
+      }
+      const startsQuery = nextNonWs?.type === "word" && ["SELECT", "WITH"].includes(nextNonWs.value.toUpperCase());
+      const isCteBody = lastWordUpper === "AS" && startsQuery && parenStack.length === cteDepth;
+      parenStack.push(isCteBody ? "cte" : "plain");
+      if (isCteBody) {
+        cteDepth += 1;
+        out.push("(");
+        emitNewline(cteDepth);
+      } else {
+        out.push("(");
+      }
+      lastWordUpper = "";
+      continue;
+    }
+
+    if (tok.type === "punct" && tok.value === ")") {
+      const popped = parenStack.pop();
+      if (popped === "cte") {
+        cteDepth = Math.max(0, cteDepth - 1);
+        emitNewline(cteDepth);
+      } else {
+        trimTrailingSpaces();
+      }
+      out.push(")");
+      lastWordUpper = "";
+      continue;
+    }
+
+    if (tok.type === "punct" && tok.value === ",") {
+      trimTrailingSpaces();
+      out.push(",");
+      if (inWithCteHeader && parenStack.length === 0) {
+        emitNewline(0);
+      } else {
+        out.push(" ");
+      }
+      lastWordUpper = "";
+      continue;
+    }
+
+    out.push(tok.value);
+    if (tok.type !== "sym" || tok.value !== ".") {
+      lastWordUpper = "";
+    }
+  }
+
+  return out.join("").trim();
+}
+
 function renderSqlPreview(sqlText, highlight = true) {
   const codeEl = document.getElementById("sql-code");
   if (!codeEl) return;
-  codeEl.textContent = sqlText || "-- No SQL generated";
+  lastRawSql = String(sqlText || "");
+  const formatted = lastRawSql ? formatReadableSql(lastRawSql) : "-- No SQL generated";
+  codeEl.textContent = formatted;
   if (highlight && window.hljs) {
     codeEl.removeAttribute("data-highlighted");
     window.hljs.highlightElement(codeEl);
@@ -354,7 +556,7 @@ function renderAutoChart(columns, rows) {
     <div class="space-y-1.5">${bars}</div>`;
   btnChart.classList.remove("hidden");
   container.classList.remove("hidden");
-  btnChart.textContent = "📊 Hide Chart";
+  btnChart.textContent = "Hide Chart";
 }
 
 function renderExecutionOutput(sql, execRes, timingMeta) {
@@ -365,24 +567,14 @@ function renderExecutionOutput(sql, execRes, timingMeta) {
   const emptyState = document.getElementById("empty-state");
   const capBadge = document.getElementById("table-cap-badge");
   const refineBar = document.getElementById("refine-bar");
+  const footerRowCount = document.getElementById("footer-row-count");
+  const footerSandboxBadge = document.getElementById("footer-sandbox-badge");
 
   renderSqlPreview(sql, true);
 
   const rowMatchTxt = execRes.truncated
     ? `First ${execRes.rowCount} of ${execRes.totalRowCount}`
     : `${execRes.rowCount} matches`;
-
-  const statInfTime = document.getElementById("stat-inf-time");
-  const statEgTime = document.getElementById("stat-eg-time");
-  const badgeEg = document.getElementById("badge-eg");
-  const statSource = document.getElementById("stat-source");
-  const statRowCount = document.getElementById("stat-row-count");
-  const footerBrain1Time = document.getElementById("footer-brain1-time");
-  const footerInfTime = document.getElementById("footer-inf-time");
-  const footerExecTime = document.getElementById("footer-exec-time");
-  const footerRowCount = document.getElementById("footer-row-count");
-  const footerEngineBadge = document.getElementById("footer-engine-badge");
-  const footerSandboxBadge = document.getElementById("footer-sandbox-badge");
 
   if (capBadge) {
     if (execRes.truncated) {
@@ -405,22 +597,11 @@ function renderExecutionOutput(sql, execRes, timingMeta) {
     errBanner.classList.remove("hidden");
 
     const totalMs = stopLiveQueryTimer(false);
-    if (statInfTime) statInfTime.textContent = formatDuration(totalMs);
-    if (statEgTime) statEgTime.textContent = `⚡ ${execRes.execMs.toFixed(1)}ms`;
-    if (badgeEg) badgeEg.textContent = "SQLITE ERROR";
-    if (statSource) statSource.textContent = timingMeta.source;
-    if (statRowCount) statRowCount.textContent = "0";
-    if (footerBrain1Time) {
-      footerBrain1Time.textContent =
-        timingMeta.brain1Ms !== null && timingMeta.brain1Ms !== undefined
-          ? formatDuration(timingMeta.brain1Ms)
-          : "--";
-    }
-    if (footerInfTime) footerInfTime.textContent = timingMeta.genMs ? formatDuration(timingMeta.genMs) : "0ms";
-    if (footerExecTime) footerExecTime.textContent = `${execRes.execMs.toFixed(1)}ms`;
     if (footerRowCount) footerRowCount.textContent = "0 matches";
-    if (footerEngineBadge) footerEngineBadge.textContent = timingMeta.source;
-    if (footerSandboxBadge) footerSandboxBadge.textContent = "● SQLite Execution Error";
+    if (footerSandboxBadge) {
+      footerSandboxBadge.textContent = "● SQLite Error";
+      footerSandboxBadge.className = "text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200 font-bold text-[11px]";
+    }
 
     renderLatencyBreakdown({ ...timingMeta, execMs: execRes.execMs, totalMs });
     return;
@@ -448,22 +629,11 @@ function renderExecutionOutput(sql, execRes, timingMeta) {
   }
 
   const totalMs = stopLiveQueryTimer(true);
-  if (statInfTime) statInfTime.textContent = formatDuration(totalMs);
-  if (statEgTime) statEgTime.textContent = `⚡ ${execRes.execMs.toFixed(1)}ms WASM`;
-  if (badgeEg) badgeEg.textContent = "VERIFIED 100%";
-  if (statSource) statSource.textContent = timingMeta.source;
-  if (statRowCount) statRowCount.textContent = rowMatchTxt;
-  if (footerBrain1Time) {
-    footerBrain1Time.textContent =
-      timingMeta.brain1Ms !== null && timingMeta.brain1Ms !== undefined
-        ? formatDuration(timingMeta.brain1Ms)
-        : "--";
-  }
-  if (footerInfTime) footerInfTime.textContent = timingMeta.genMs ? formatDuration(timingMeta.genMs) : "0ms";
-  if (footerExecTime) footerExecTime.textContent = `${execRes.execMs.toFixed(1)}ms`;
   if (footerRowCount) footerRowCount.textContent = rowMatchTxt;
-  if (footerEngineBadge) footerEngineBadge.textContent = timingMeta.source;
-  if (footerSandboxBadge) footerSandboxBadge.textContent = "● Verified in Browser sql.js";
+  if (footerSandboxBadge) {
+    footerSandboxBadge.textContent = "● Verified";
+    footerSandboxBadge.className = "text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 font-bold text-[11px]";
+  }
 
   renderLatencyBreakdown({ ...timingMeta, execMs: execRes.execMs, totalMs });
 
@@ -507,8 +677,6 @@ function renderSchemaSelect() {
 function onActiveDbChanged() {
   const entry = getSchemaEntry(activeDb);
   if (!entry) return;
-  const tag = entry.is_customized_builtin ? " (CUSTOMIZED)" : "";
-  document.getElementById("active-db-badge").textContent = (entry.display_name || activeDb).toUpperCase() + tag;
   document.getElementById("table-count").textContent = `${Object.keys(entry.tables || {}).length} tables`;
   const delBtn = document.getElementById("btn-delete-custom-db");
   if (delBtn) delBtn.classList.toggle("hidden", !entry.is_custom);
@@ -1384,22 +1552,8 @@ function bindEvents() {
     inp.focus();
   });
 
-  document.querySelectorAll("[data-arc-prompt]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const targetDb = btn.getAttribute("data-arc-db") || "university";
-      const prompt = btn.getAttribute("data-arc-prompt");
-      if (getSchemaEntry(targetDb)) {
-        activeDb = targetDb;
-        document.getElementById("db-select").value = activeDb;
-        onActiveDbChanged();
-      }
-      document.getElementById("query-input").value = prompt;
-      submitQuestion(prompt);
-    });
-  });
-
   document.getElementById("btn-copy-sql").addEventListener("click", () => {
-    const sqlText = document.getElementById("sql-code").textContent;
+    const sqlText = lastRawSql || lastQueryState?.sql || document.getElementById("sql-code").textContent;
     navigator.clipboard.writeText(sqlText);
     const lbl = document.getElementById("copy-text");
     lbl.textContent = "Copied!";
@@ -1416,7 +1570,7 @@ function bindEvents() {
   document.getElementById("btn-toggle-chart").addEventListener("click", (e) => {
     const box = document.getElementById("auto-chart-container");
     const isHidden = box.classList.toggle("hidden");
-    e.currentTarget.textContent = isHidden ? "📊 Show Chart" : "📊 Hide Chart";
+    e.currentTarget.textContent = isHidden ? "Show Chart" : "Hide Chart";
   });
 
   document.getElementById("btn-refine-sql").addEventListener("click", submitRefinement);
@@ -1448,7 +1602,6 @@ function bindEvents() {
   });
 
   document.getElementById("btn-open-add-db").addEventListener("click", () => switchAddOpen());
-  document.getElementById("btn-quick-add").addEventListener("click", () => switchAddOpen());
   document.getElementById("modal-add-close").addEventListener("click", () => {
     document.getElementById("modal-add-db").classList.add("hidden");
   });
@@ -1461,7 +1614,6 @@ function bindEvents() {
   document.getElementById("add-tab-btn-csv").addEventListener("click", () => switchAddTab("csv"));
 
   document.getElementById("btn-open-customize").addEventListener("click", openCustomizeDbModal);
-  document.getElementById("btn-quick-customize").addEventListener("click", openCustomizeDbModal);
   document.getElementById("modal-cust-close").addEventListener("click", () => {
     document.getElementById("modal-customize-db").classList.add("hidden");
   });
@@ -1517,7 +1669,7 @@ function bindEvents() {
     engineMode = "brain1";
     document.getElementById("engine-mode-select").value = "brain1";
     if (!isModelReady("fast")) {
-      setAiHeaderStatus("AI Standby (Brain #1 Mode)", "bg-slate-100 text-slate-700 border-slate-300");
+      setAiHeaderStatus("", "", false);
     }
   });
   document.getElementById("btn-webgpu-use-cloud").addEventListener("click", () => {
@@ -1525,8 +1677,8 @@ function bindEvents() {
     const next = cloudApiAvailable ? "cloud" : "auto";
     engineMode = next;
     document.getElementById("engine-mode-select").value = next;
-    if (next === "cloud" && !isModelReady("fast")) {
-      setAiHeaderStatus("AI 0.5B: Fallback Standby", "bg-slate-100 text-slate-700 border-slate-300");
+    if (!isModelReady("fast")) {
+      setAiHeaderStatus("", "", false);
     }
   });
 
@@ -1603,10 +1755,7 @@ function switchEngineMode(nextMode) {
       openHelpModalOnMissing: engineMode === "fast",
     });
   } else if (!isModelReady("fast")) {
-    setAiHeaderStatus(
-      engineMode === "cloud" ? "AI 0.5B: Fallback Standby" : "AI Standby (Brain #1 Mode)",
-      "bg-slate-100 text-slate-700 border-slate-300"
-    );
+    setAiHeaderStatus("", "", false);
   }
 }
 
