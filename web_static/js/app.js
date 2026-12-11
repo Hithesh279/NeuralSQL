@@ -780,7 +780,7 @@ async function runWebLlmEscalation({ entry, question, groundingContext, btnText 
   };
 }
 
-async function submitQuestion(rawQuestion) {
+async function submitQuestion(rawQuestion, { bypassCache = false } = {}) {
   const question = String(rawQuestion ?? document.getElementById("query-input").value).trim();
   if (!question) return;
 
@@ -812,7 +812,7 @@ async function submitQuestion(rawQuestion) {
       }
     }
 
-    const cachedSql = getCachedSql(activeDb, question, engineMode);
+    const cachedSql = bypassCache ? null : getCachedSql(activeDb, question, engineMode);
     if (cachedSql) {
       const execRes = runQuery(activeDb, cachedSql, { readOnly: true });
       if (execRes.success) {
@@ -1796,6 +1796,12 @@ function switchEngineMode(nextMode) {
     });
   } else if (!isModelReady("fast")) {
     setAiHeaderStatus("", "", false);
+  }
+
+  const inputEl = document.getElementById("query-input");
+  const currentQuestion = inputEl ? inputEl.value.trim() : "";
+  if (currentQuestion && lastQueryState?.db === activeDb && lastQueryState?.question === currentQuestion) {
+    submitQuestion(currentQuestion, { bypassCache: true });
   }
 }
 
