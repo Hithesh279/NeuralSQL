@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=13";
+} from "./sql_engine.js?v=14";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=13";
+} from "./fast_path.js?v=14";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=13";
+} from "./brain1_client.js?v=14";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,9 +43,9 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=13";
+} from "./llm_client.js?v=14";
 
-const GUIDE_HIDE_STORAGE_KEY = "neuralsql_hide_guide_on_load";
+const GUIDE_SEEN_STORAGE_KEY = "neuralsql_guide_seen_v1";
 
 let activeDb = "university";
 let previewDb = "university";
@@ -1627,16 +1627,6 @@ function bindEvents() {
   document.getElementById("btn-open-guide").addEventListener("click", openGuideModal);
   document.getElementById("modal-guide-close").addEventListener("click", closeGuideModal);
   document.getElementById("btn-guide-start").addEventListener("click", closeGuideModal);
-  document.getElementById("chk-guide-dont-show").addEventListener("change", (e) => {
-    try {
-      if (e.target.checked) {
-        localStorage.setItem(GUIDE_HIDE_STORAGE_KEY, "1");
-      } else {
-        localStorage.removeItem(GUIDE_HIDE_STORAGE_KEY);
-      }
-    } catch {
-    }
-  });
 
   document.getElementById("btn-open-preview").addEventListener("click", openPreviewModal);
   document.getElementById("preview-db-select").addEventListener("change", (e) => {
@@ -1762,37 +1752,22 @@ function bindEvents() {
 
 function shouldAutoShowGuide() {
   try {
-    return localStorage.getItem(GUIDE_HIDE_STORAGE_KEY) !== "1";
+    return localStorage.getItem(GUIDE_SEEN_STORAGE_KEY) !== "1";
   } catch {
-    return true;
+    return false;
   }
 }
 
 function openGuideModal() {
   const modal = document.getElementById("modal-guide");
-  const chk = document.getElementById("chk-guide-dont-show");
-  if (chk) {
-    try {
-      chk.checked = localStorage.getItem(GUIDE_HIDE_STORAGE_KEY) === "1";
-    } catch {
-      chk.checked = false;
-    }
-  }
   if (modal) modal.classList.remove("hidden");
 }
 
 function closeGuideModal() {
   const modal = document.getElementById("modal-guide");
-  const chk = document.getElementById("chk-guide-dont-show");
-  if (chk) {
-    try {
-      if (chk.checked) {
-        localStorage.setItem(GUIDE_HIDE_STORAGE_KEY, "1");
-      } else {
-        localStorage.removeItem(GUIDE_HIDE_STORAGE_KEY);
-      }
-    } catch {
-    }
+  try {
+    localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, "1");
+  } catch {
   }
   if (modal) modal.classList.add("hidden");
 }
