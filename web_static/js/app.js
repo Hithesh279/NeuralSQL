@@ -681,7 +681,7 @@ function onActiveDbChanged() {
 
 function commitSuccessfulQuery(dbId, question, sql, execRes, timingMeta, cacheResult = true) {
   if (cacheResult && execRes.success && sql) {
-    setCachedSql(dbId, question, sql);
+    setCachedSql(dbId, question, sql, engineMode);
   }
   lastQueryState = { db: dbId, question, sql, columns: execRes.columns, rows: execRes.rows };
   renderExecutionOutput(sql, execRes, timingMeta);
@@ -794,21 +794,25 @@ async function submitQuestion(rawQuestion) {
   startLiveQueryTimer();
 
   try {
-    const starterSql = matchStarterSql(entry, question);
-    if (starterSql) {
-      const execRes = runQuery(activeDb, starterSql, { readOnly: true });
-      commitSuccessfulQuery(
-        activeDb,
-        question,
-        starterSql,
-        execRes,
-        { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null },
-        false
-      );
-      return;
+    const useFastLayers = engineMode === "auto" || engineMode === "brain1";
+
+    if (useFastLayers) {
+      const starterSql = matchStarterSql(entry, question);
+      if (starterSql) {
+        const execRes = runQuery(activeDb, starterSql, { readOnly: true });
+        commitSuccessfulQuery(
+          activeDb,
+          question,
+          starterSql,
+          execRes,
+          { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null },
+          false
+        );
+        return;
+      }
     }
 
-    const cachedSql = getCachedSql(activeDb, question);
+    const cachedSql = getCachedSql(activeDb, question, engineMode);
     if (cachedSql) {
       const execRes = runQuery(activeDb, cachedSql, { readOnly: true });
       if (execRes.success) {
@@ -824,18 +828,20 @@ async function submitQuestion(rawQuestion) {
       }
     }
 
-    const fastSql = matchFastPathSql(entry, question);
-    if (fastSql) {
-      const fastExec = runQuery(activeDb, fastSql, { readOnly: true });
-      if (fastExec.success) {
-        commitSuccessfulQuery(
-          activeDb,
-          question,
-          fastSql,
-          fastExec,
-          { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null }
-        );
-        return;
+    if (useFastLayers) {
+      const fastSql = matchFastPathSql(entry, question);
+      if (fastSql) {
+        const fastExec = runQuery(activeDb, fastSql, { readOnly: true });
+        if (fastExec.success) {
+          commitSuccessfulQuery(
+            activeDb,
+            question,
+            fastSql,
+            fastExec,
+            { source: "Fast-Path", brain1Ms: null, ttftMs: null, genMs: null, tokensPerSec: null }
+          );
+          return;
+        }
       }
     }
 
@@ -843,28 +849,30 @@ async function submitQuestion(rawQuestion) {
     let b1Exec = null;
     let brain1Ms = null;
 
-    try {
-      if (!isBrain1Ready()) {
-        btnText.textContent = "LOADING PY...";
-        await initBrain1Worker(setBrain1HeaderStatus);
-        resetLiveQueryTimerStart();
-      }
-      btnText.textContent = "BRAIN #1...";
-      const b1Input = getBrain1Input(activeDb);
-      b1Res = await runBrain1Query(
-        {
-          db_id: activeDb,
-          question,
-          schema_dict: b1Input.schema_dict,
-          seed_sql: b1Input.seed_sql,
-        },
-        setBrain1HeaderStatus
-      );
-      brain1Ms = Number(b1Res.brain1_ms ?? 0);
-      b1Exec = runQuery(activeDb, b1Res.sql, { readOnly: true });
-    } catch (b1Err) {
-      if (engineMode === "brain1") {
-        throw b1Err;
+    if (useFastLayers) {
+      try {
+        if (!isBrain1Ready()) {
+          btnText.textContent = "LOADING PY...";
+          await initBrain1Worker(setBrain1HeaderStatus);
+          resetLiveQueryTimerStart();
+        }
+        btnText.textContent = "BRAIN #1...";
+        const b1Input = getBrain1Input(activeDb);
+        b1Res = await runBrain1Query(
+          {
+            db_id: activeDb,
+            question,
+            schema_dict: b1Input.schema_dict,
+            seed_sql: b1Input.seed_sql,
+          },
+          setBrain1HeaderStatus
+        );
+        brain1Ms = Number(b1Res.brain1_ms ?? 0);
+        b1Exec = runQuery(activeDb, b1Res.sql, { readOnly: true });
+      } catch (b1Err) {
+        if (engineMode === "brain1") {
+          throw b1Err;
+        }
       }
     }
 

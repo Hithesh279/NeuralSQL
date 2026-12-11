@@ -88,12 +88,12 @@ function writeLruStore(store) {
   }
 }
 
-function cacheKey(dbId, question) {
-  return `${dbId}:${normalizeQuestion(question)}`;
+function cacheKey(dbId, question, engineMode = "auto") {
+  return `${dbId}:${engineMode}:${normalizeQuestion(question)}`;
 }
 
-export function getCachedSql(dbId, question) {
-  const key = cacheKey(dbId, question);
+export function getCachedSql(dbId, question, engineMode = "auto") {
+  const key = cacheKey(dbId, question, engineMode);
   const store = readLruStore();
   if (!(key in store.map)) return null;
   store.order = store.order.filter((k) => k !== key);
@@ -102,9 +102,9 @@ export function getCachedSql(dbId, question) {
   return store.map[key];
 }
 
-export function setCachedSql(dbId, question, sql) {
+export function setCachedSql(dbId, question, sql, engineMode = "auto") {
   if (!sql) return;
-  const key = cacheKey(dbId, question);
+  const key = cacheKey(dbId, question, engineMode);
   const store = readLruStore();
   store.order = store.order.filter((k) => k !== key);
   store.order.push(key);
