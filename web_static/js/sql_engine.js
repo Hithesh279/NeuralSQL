@@ -538,14 +538,20 @@ export function runQuery(dbId, sql, { readOnly = true, rowCap = ROW_CAP } = {}) 
   }
 }
 
-export function getPreviewData(dbId, limit = 5) {
+export function getPreviewData(dbId, limit = null) {
   const entry = schemaCatalog[dbId];
   if (!entry) return {};
   const preview = {};
+  const limitClause = limit && Number(limit) > 0 ? ` LIMIT ${Number(limit)}` : "";
   for (const tblName of Object.keys(entry.tables || {})) {
-    const res = runQuery(dbId, `SELECT * FROM ${quoteIdent(tblName)} LIMIT ${Number(limit)}`, { readOnly: true });
+    const res = runQuery(dbId, `SELECT * FROM ${quoteIdent(tblName)}${limitClause}`, { readOnly: true });
     if (res.success) {
-      preview[tblName] = { columns: res.columns, rows: res.rows };
+      preview[tblName] = {
+        columns: res.columns,
+        rows: res.rows,
+        totalRowCount: res.totalRowCount ?? res.rows.length,
+        truncated: Boolean(res.truncated),
+      };
     }
   }
   return preview;

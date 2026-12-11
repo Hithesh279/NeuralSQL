@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=11";
+} from "./sql_engine.js?v=12";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=11";
+} from "./fast_path.js?v=12";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=11";
+} from "./brain1_client.js?v=12";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,7 +43,7 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=11";
+} from "./llm_client.js?v=12";
 
 const GUIDE_HIDE_STORAGE_KEY = "neuralsql_hide_guide_on_load";
 
@@ -1236,21 +1236,25 @@ function renderPreviewModalBody(dbId) {
   if (useBtn) {
     useBtn.classList.toggle("hidden", previewDb === activeDb);
   }
-  const preview = getPreviewData(dbId, 5);
+  const preview = getPreviewData(dbId, null);
   body.innerHTML = Object.entries(preview)
     .map(
-      ([tName, data]) => `
+      ([tName, data]) => {
+        const countLabel = data.truncated
+          ? `Showing ${data.rows.length} of ${data.totalRowCount} rows`
+          : `${data.rows.length} rows`;
+        return `
       <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
         <div class="px-5 py-3 bg-[#FBF9F5] border-b border-slate-200 font-bold text-xs text-slate-800 uppercase tracking-wider flex items-center justify-between">
           <span class="flex items-center space-x-2">
             <span class="w-2.5 h-2.5 rounded-full bg-[#2B47FC]"></span>
             <span class="font-serif">${escapeHtml(tName)}</span>
           </span>
-          <span class="text-[10px] text-slate-400 font-mono font-bold">${data.rows.length} preview rows</span>
+          <span class="text-[10px] text-slate-500 font-mono font-bold">${countLabel}</span>
         </div>
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto max-h-72 overflow-y-auto">
           <table class="w-full text-left text-xs border-collapse">
-            <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
+            <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px] sticky top-0">
               <tr>${data.columns.map((c) => `<th class="px-4 py-2.5">${escapeHtml(c)}</th>`).join("")}</tr>
             </thead>
             <tbody class="divide-y divide-slate-100 font-mono text-xs text-slate-800">
@@ -1258,7 +1262,8 @@ function renderPreviewModalBody(dbId) {
             </tbody>
           </table>
         </div>
-      </div>`
+      </div>`;
+      }
     )
     .join("");
 }
