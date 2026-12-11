@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="s2">
+  <title id="s2">NeuralSQL — Speaking Database B</title>
+  <g id="symbol">
+    <!-- Cobalt Blue Bento speech-pill container -->
+    <path fill="#2B47FC" d="
+      M 68 24
+      H 188
+      A 48 48 0 0 1 236 72
+      V 156
+      A 48 48 0 0 1 188 204
+      H 92
+      L 40 234
+      A 6 6 0 0 1 31 227
+      L 48 192
+      A 48 48 0 0 1 20 156
+      V 72
+      A 48 48 0 0 1 68 24
+      Z
+    "/>
+    <!-- Crisp White Database Cylinder inside the speech bubble -->
+    <ellipse cx="128" cy="76" rx="54" ry="20" fill="#FFFFFF"/>
+    <path fill="#FFFFFF" d="M 74 88 C 74 100 98 110 128 110 C 158 110 182 100 182 88 V 114 C 182 126 158 136 128 136 C 98 136 74 126 74 114 Z"/>
+    <path fill="#FFFFFF" d="M 74 126 C 74 138 98 148 128 148 C 158 148 182 138 182 126 V 152 C 182 164 158 174 128 174 C 98 174 74 164 74 152 Z"/>
+    <!-- Mint live-query dot on top tier -->
+    <circle cx="164" cy="76" r="7" fill="#6EE7B7"/>
+  </g>
+</svg>
