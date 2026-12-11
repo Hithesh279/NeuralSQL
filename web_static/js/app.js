@@ -16,19 +16,19 @@ import {
   getBrain1Input,
   buildAutoChartModel,
   exportRowsToCsv,
-} from "./sql_engine.js?v=10";
+} from "./sql_engine.js?v=11";
 import {
   getCachedSql,
   setCachedSql,
   clearCacheForDb,
   matchStarterSql,
   matchFastPathSql,
-} from "./fast_path.js?v=10";
+} from "./fast_path.js?v=11";
 import {
   initBrain1Worker,
   isBrain1Ready,
   runBrain1Query,
-} from "./brain1_client.js?v=10";
+} from "./brain1_client.js?v=11";
 import {
   probeWebGpuCapabilities,
   getModeDescriptor,
@@ -43,11 +43,12 @@ import {
   generateSqlWithCloudApi,
   repairSqlWithCloudApi,
   refineSqlWithCloudApi,
-} from "./llm_client.js?v=10";
+} from "./llm_client.js?v=11";
 
 const GUIDE_HIDE_STORAGE_KEY = "neuralsql_hide_guide_on_load";
 
 let activeDb = "university";
+let previewDb = "university";
 let engineMode = "auto";
 let shaderF16Enabled = true;
 let cloudApiAvailable = false;
@@ -616,13 +617,9 @@ function renderExecutionOutput(sql, execRes, timingMeta) {
   }
 }
 
-function renderSchemaSelect() {
-  const select = document.getElementById("db-select");
+function buildSchemaOptionsHtml(selectedId) {
   const catalog = getSchemaCatalog();
   const keys = Object.keys(catalog);
-  if (!catalog[activeDb] && keys.length > 0) {
-    activeDb = keys.includes("university") ? "university" : keys[0];
-  }
   const builtins = keys.filter((k) => !catalog[k].is_custom);
   const customs = keys.filter((k) => catalog[k].is_custom);
 
@@ -630,7 +627,7 @@ function renderSchemaSelect() {
   html += builtins
     .map((k) => {
       const tag = catalog[k].is_customized_builtin ? " (Customized)" : "";
-      return `<option value="${escapeHtml(k)}" ${k === activeDb ? "selected" : ""}>${escapeHtml(catalog[k].display_name + tag)}</option>`;
+      return `<option value="${escapeHtml(k)}" ${k === selectedId ? "selected" : ""}>${escapeHtml(catalog[k].display_name + tag)}</option>`;
     })
     .join("");
   html += "</optgroup>";
@@ -638,11 +635,21 @@ function renderSchemaSelect() {
   if (customs.length > 0) {
     html += '<optgroup label="Custom Databases">';
     html += customs
-      .map((k) => `<option value="${escapeHtml(k)}" ${k === activeDb ? "selected" : ""}>⭐ ${escapeHtml(catalog[k].display_name)}</option>`)
+      .map((k) => `<option value="${escapeHtml(k)}" ${k === selectedId ? "selected" : ""}>⭐ ${escapeHtml(catalog[k].display_name)}</option>`)
       .join("");
     html += "</optgroup>";
   }
-  select.innerHTML = html;
+  return html;
+}
+
+function renderSchemaSelect() {
+  const select = document.getElementById("db-select");
+  const catalog = getSchemaCatalog();
+  const keys = Object.keys(catalog);
+  if (!catalog[activeDb] && keys.length > 0) {
+    activeDb = keys.includes("university") ? "university" : keys[0];
+  }
+  select.innerHTML = buildSchemaOptionsHtml(activeDb);
   onActiveDbChanged();
 }
 
@@ -1218,14 +1225,18 @@ async function submitRefinement() {
   }
 }
 
-function openPreviewModal() {
-  const entry = getSchemaEntry(activeDb);
+function renderPreviewModalBody(dbId) {
+  const entry = getSchemaEntry(dbId);
   if (!entry) return;
-  const modal = document.getElementById("modal-preview");
+  previewDb = dbId;
   const title = document.getElementById("modal-title");
   const body = document.getElementById("modal-body");
+  const useBtn = document.getElementById("btn-preview-use-db");
   title.textContent = `Database Records: ${entry.display_name}`;
-  const preview = getPreviewData(activeDb, 5);
+  if (useBtn) {
+    useBtn.classList.toggle("hidden", previewDb === activeDb);
+  }
+  const preview = getPreviewData(dbId, 5);
   body.innerHTML = Object.entries(preview)
     .map(
       ([tName, data]) => `
@@ -1250,6 +1261,17 @@ function openPreviewModal() {
       </div>`
     )
     .join("");
+}
+
+function openPreviewModal() {
+  const entry = getSchemaEntry(activeDb);
+  if (!entry) return;
+  const modal = document.getElementById("modal-preview");
+  const previewSelect = document.getElementById("preview-db-select");
+  if (previewSelect) {
+    previewSelect.innerHTML = buildSchemaOptionsHtml(activeDb);
+  }
+  renderPreviewModalBody(activeDb);
   modal.classList.remove("hidden");
 }
 
@@ -1569,6 +1591,16 @@ function bindEvents() {
   });
 
   document.getElementById("btn-open-preview").addEventListener("click", openPreviewModal);
+  document.getElementById("preview-db-select").addEventListener("change", (e) => {
+    renderPreviewModalBody(e.target.value);
+  });
+  document.getElementById("btn-preview-use-db").addEventListener("click", () => {
+    if (!getSchemaEntry(previewDb)) return;
+    activeDb = previewDb;
+    document.getElementById("db-select").value = activeDb;
+    onActiveDbChanged();
+    document.getElementById("btn-preview-use-db").classList.add("hidden");
+  });
   document.getElementById("modal-close").addEventListener("click", () => {
     document.getElementById("modal-preview").classList.add("hidden");
   });

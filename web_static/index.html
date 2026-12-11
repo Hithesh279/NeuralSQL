@@ -280,16 +280,22 @@
 
   <div id="modal-preview" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-[32px] shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden border-2 border-slate-900/10 animate-modal">
-      <div class="px-7 py-5 border-b border-slate-200 flex items-center justify-between bg-[#FBF9F5]">
+      <div class="px-7 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-[#FBF9F5]">
         <div>
           <h3 class="text-xl font-serif font-bold text-slate-900" id="modal-title">Database Records</h3>
-          <p class="text-xs text-slate-500 font-medium">Viewing seed rows in the active browser SQLite database</p>
+          <p class="text-xs text-slate-500 font-medium">Choose a database below to preview its tables and sample rows</p>
         </div>
-        <button id="modal-close" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="preview-db-select" aria-label="Choose database to preview" class="bg-white text-slate-900 font-bold text-xs rounded-full px-3 py-1.5 border border-slate-300 focus:outline-none cursor-pointer shadow-2xs"></select>
+          <button id="btn-preview-use-db" type="button" class="hidden px-3.5 py-1.5 bg-[#2B47FC] hover:bg-blue-700 text-white rounded-full text-xs font-bold transition shadow-2xs">
+            Use This DB
+          </button>
+          <button id="modal-close" aria-label="Close preview" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200/60 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div id="modal-body" class="p-7 overflow-y-auto space-y-6 flex-1 bg-white"></div>
     </div>
@@ -676,6 +682,6 @@ INSERT INTO products VALUES (2, 'Standing Desk', 'Furniture', 349.50);</textarea
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=10"></script>
+  <script type="module" src="./js/app.js?v=11"></script>
 </body>
 </html>
